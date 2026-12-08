@@ -38,7 +38,7 @@ nav button b{display:block;font-size:20px;line-height:1.2}
 nav button.on{color:var(--main);font-weight:700}
 #camBox{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:4/3;display:none}
 #camBox video{width:100%;height:100%;object-fit:cover;display:block}
-#camBox .guide{position:absolute;left:4%;right:4%;top:25%;bottom:25%;border:2px solid rgba(255,255,255,.85);border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
+#camBox .guide{position:absolute;left:8%;right:8%;top:32%;height:36%;border:2px solid rgba(255,255,255,.85);border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
 #camBox .msg{position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#fff;font-size:13px;text-shadow:0 1px 2px #000}
 #torchBtn{position:absolute;right:8px;top:8px;display:none}
 .sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.4);display:none;align-items:flex-end}
@@ -130,6 +130,9 @@ pre.raw{white-space:pre-wrap;font-size:12px;background:#f4f6f7;border-radius:8px
     <div class="guide"></div>
     <button class="btn sm gray" id="torchBtn">ライト</button>
     <div class="msg" id="camMsg">枠の中にバーコードを写してください</div>
+  </div>
+  <div class="btns hide" id="zoomRow" style="margin-top:8px">
+    <button class="btn sm gray" data-z="1">ズーム1倍</button><button class="btn sm gray" data-z="2">2倍</button><button class="btn sm gray" data-z="3">3倍</button>
   </div>
   <div class="btns" style="margin:10px 0">
     <button class="btn" id="btnCam">カメラで読む</button>
@@ -542,6 +545,12 @@ function addLast(e, total) {
 let ZX = null;
 async function loadZX() {
   if (ZX) return ZX;
+  for (const v of ['2.1.0', '2.0.1']) {
+    try {
+      await new Promise((ok, ng) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/zxing-wasm@' + v + '/dist/iife/reader/index.js'; s.onload = ok; s.onerror = ng; document.head.appendChild(s); });
+      if (window.ZXingWASM && (window.ZXingWASM.readBarcodes || window.ZXingWASM.readBarcodesFromImageData)) { ZX = window.ZXingWASM; return ZX; }
+    } catch (e) {}
+  }
   const esm = [
     'https://cdn.jsdelivr.net/npm/zxing-wasm@2/dist/es/reader/index.js',
     'https://cdn.jsdelivr.net/npm/zxing-wasm@2/reader/+esm'
@@ -601,6 +610,18 @@ async function startCam() {
     const track = stream.getVideoTracks()[0];
     const cap = track.getCapabilities ? track.getCapabilities() : {};
     $('#torchBtn').style.display = cap.torch ? 'block' : 'none';
+    // 前のアプリのテストで3倍ズームがよく読めたので、3倍から始める（前回の倍率を覚える）
+    if (cap.zoom) {
+      const setZoom = async z => {
+        z = Math.min(cap.zoom.max, Math.max(cap.zoom.min, z));
+        try { await track.applyConstraints({ advanced: [{ zoom: z }] }); } catch (e) {}
+        ls('zoom', String(z));
+        $$('#zoomRow button').forEach(b => b.classList.toggle('gray', Number(b.dataset.z) !== z));
+      };
+      $('#zoomRow').classList.remove('hide');
+      $$('#zoomRow button').forEach(b => b.onclick = () => setZoom(Number(b.dataset.z)));
+      setZoom(Number(ls('zoom')) || 3);
+    }
     try { if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) {}
     scanning = true; paused = false; loop();
   } catch (e) { alert('カメラを起動できませんでした：' + e.message + '\n「写真で読む」を使ってください'); stopCam(); }
@@ -608,7 +629,7 @@ async function startCam() {
 function stopCam() {
   scanning = false;
   if (stream) stream.getTracks().forEach(t => t.stop());
-  stream = null; $('#camBox').style.display = 'none'; $('#btnCam').textContent = 'カメラで読む';
+  stream = null; $('#camBox').style.display = 'none'; $('#zoomRow').classList.add('hide'); $('#btnCam').textContent = 'カメラで読む';
 }
 let torchOn = false;
 $('#torchBtn').onclick = async () => {
@@ -619,12 +640,12 @@ async function loop() {
   if (!paused && video.readyState >= 2 && video.videoWidth) {
     const vw = video.videoWidth, vh = video.videoHeight;
     // 枠（中央）部分だけを読む
-    const sx = Math.round(vw * 0.04), sw = vw - sx * 2, sy = Math.round(vh * 0.25), sh = Math.round(vh * 0.5);
-    const scale = Math.min(1, 1600 / sw);
+    const sw = Math.round(vw * 0.84), sh = Math.round(vh * 0.36), sx = Math.round((vw - sw) / 2), sy = Math.round((vh - sh) / 2);
+    const scale = 1;
     cv.width = Math.round(sw * scale); cv.height = Math.round(sh * scale);
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
     try {
-      const r = await decodeImageData(ctx.getImageData(0, 0, cv.width, cv.height));
+      const r = await decodeImageData(ctx.getImageData(0, 0, cv.width, cv.height), { maxNumberOfSymbols: 1 });
       if (r.length && scanning && !paused) onCode(r[0].text);
     } catch (e) { $('#camMsg').textContent = e.message; }
   }
@@ -831,12 +852,15 @@ function renderReceipt() {
         '<div style="font-weight:700;margin-top:4px">' + esc(it ? it.name : '（未選択）') + '</div>' +
         '<div class="sub">読取：' + esc(l.raw) + (it ? '<br>YJ：' + esc(it.yj) : '') + '</div></div>' +
         '<div style="text-align:right"><input class="t q" data-q="' + i + '" inputmode="decimal" value="' + esc(l.qty == null ? '' : l.qty) + '"><div class="sub">' + esc(it ? it.unit : '') + '</div></div></div>' +
+        ((!l.off && (l.how === 'none' || l.how === 'fuzzy') && l.cands && l.cands.length) ? '<div class="sub" style="margin-top:8px">候補をタップ：</div><div class="btns" style="margin-top:4px">' +
+          l.cands.filter(c => c.yj !== l.yj && S.idx.byYJ[c.yj]).slice(0, 3).map(c => '<button class="btn sm gray" style="flex:1 1 100%;justify-content:flex-start;text-align:left" data-pick="' + i + '" data-yj="' + esc(c.yj) + '">' + esc(S.idx.byYJ[c.yj].name) + '</button>').join('') + '</div>' : '') +
         '<div class="btns" style="margin-top:8px"><button class="btn sm line" data-ch="' + i + '">品目を変更</button><button class="btn sm gray" data-off="' + i + '">' + (l.off ? '戻す' : '除外') + '</button></div></div>';
     }).join('') +
     '<div class="card"><div class="btns"><button class="btn gray" id="rcCancel">やめる</button><button class="btn" id="rcOk"' + (ng ? ' disabled style="opacity:.5"' : '') + '>この内容で登録</button></div>' +
     (ng ? '<p class="sub">品目か数量が決まっていない行が ' + ng + ' 件あります。</p>' : '') +
     '<details style="margin-top:8px"><summary class="sub">読み取った文字を見る</summary><pre class="raw">' + esc(R.raw) + '</pre></details></div>';
   $$('#rcptResult [data-q]').forEach(inp => inp.onchange = () => { const l = R.lines[inp.dataset.q]; l.qty = inp.value === '' ? null : Number(inp.value); renderReceipt(); });
+  $$('#rcptResult [data-pick]').forEach(b => b.onclick = () => { const l = R.lines[b.dataset.pick]; l.yj = b.dataset.yj; l.how = 'manual'; l.changed = true; renderReceipt(); });
   $$('#rcptResult [data-off]').forEach(b => b.onclick = () => { const l = R.lines[b.dataset.off]; l.off = !l.off; renderReceipt(); });
   $$('#rcptResult [data-ch]').forEach(b => b.onclick = () => {
     const l = R.lines[b.dataset.ch];
