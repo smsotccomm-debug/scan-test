@@ -748,6 +748,29 @@ function fileToCanvas(file, maxSide) {
   });
 }
 
+/* ---------- スマホの中での文字読み取り（Tesseract.js） ---------- */
+let OCR = null;
+async function getOcr() {
+  if (OCR) return OCR;
+  if (!window.Tesseract) {
+    await new Promise((ok, ng) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; s.onload = ok; s.onerror = () => ng(new Error('文字読み取りの部品を読み込めませんでした。電波を確認してください')); document.head.appendChild(s); });
+  }
+  OCR = await Tesseract.createWorker('jpn', 1, {
+    logger: m => { if (m.status) $('#busyTxt').textContent = ({ 'loading language traineddata': '読み取り用データを準備中（初回のみ）', 'recognizing text': '文字を読み取り中' }[m.status] || '準備中') + (m.progress ? '… ' + Math.round(m.progress * 100) + '%' : '…'); }
+  });
+  return OCR;
+}
+function toGray(src) {
+  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+  const g = c.getContext('2d'); g.drawImage(src, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), a = d.data;
+  let min = 255, max = 0;
+  for (let i = 0; i < a.length; i += 4) { const v = a[i] * 0.299 + a[i + 1] * 0.587 + a[i + 2] * 0.114; a[i] = v; if (v < min) min = v; if (v > max) max = v; }
+  const k = 255 / Math.max(1, max - min);
+  for (let i = 0; i < a.length; i += 4) { const v = (a[i] - min) * k; a[i] = a[i + 1] = a[i + 2] = v; }
+  g.putImageData(d, 0, 0); return c;
+}
+
 /* ---------- レシート ---------- */
 let R = null;
 $('#btnReceipt').onclick = () => { if (!S.master.length) return toast('先に在庫一覧CSVを取り込んでください'); $('#fileReceipt').click(); };
@@ -764,7 +787,16 @@ $('#fileReceipt').onchange = async e => {
       const p = r.map(x => parseCode(x.text)).find(p => p.kind === 'receipt');
       if (p) barNo = p.value;
     } catch (err) {}
-    const o = await api('ocr', { image: b64 });
+    // まずGoogleドライブで読み、だめならスマホの中で読む
+    let text = '', how = 'drive';
+    try { text = (await api('ocr', { image: b64 })).text; } catch (err) { text = ''; }
+    if (!parseReceipt(text).items.length) {
+      how = 'phone';
+      busy(true, 'スマホの中で文字を読み取っています…');
+      const w = await getOcr();
+      text = (await w.recognize(toGray(c))).data.text;
+    }
+    const o = { text };
     const pr = parseReceipt(o.text);
     R = { no: barNo || pr.receiptNo, date: pr.date, totals: pr.totals, raw: o.text, shelf: S.shelf || '予製',
       lines: pr.items.map(x => { const m = matchName(x.name, S.idx, S.names); return { raw: x.name, n: m.n, yj: m.yj, how: m.how, cands: m.cands, qty: x.qty, ho: x.ho, off: false, changed: false }; }) };
