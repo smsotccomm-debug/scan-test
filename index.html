@@ -676,11 +676,11 @@ function onCode(text) {
   beep(true);
   const yj = lookupCode(p, S.idx, S.codes);
   if (yj) openItem(yj, '読取', p.value);
-  else openSearch('このコードは在庫一覧に見つかりません（' + p.value + '）。品名で探して選ぶと、次からは自動で出ます。', async pick => {
+  else openSearch('ヒートの番号（' + p.value + '）は、在庫一覧の箱のJANと違うため、初回だけ選んでください。次からは自動で出ます（全店舗共通）。同じメーカーの品目を上に出しています。', async pick => {
     S.codes[p.value] = pick;
     api('learnCode', { code: p.value, yj: pick }).catch(() => {});
     openItem(pick, '読取', p.value);
-  });
+  }, '', companyCands(p.value));
 }
 
 /* ---------- 品目の数量入力 ---------- */
@@ -718,10 +718,18 @@ $('#itOk').onclick = () => {
 $('#itQty').addEventListener('keydown', e => { if (e.key === 'Enter') $('#itOk').click(); });
 
 /* ---------- 品名検索 ---------- */
-let searchCb = null;
-function openSearch(msg, cb, initial) {
+let searchCb = null, searchPreset = null;
+// 同じメーカー（JANの先頭7桁が同じ）の品目を候補にする
+function companyCands(code) {
+  const j13 = code.length === 14 ? code.slice(1) : code;
+  const pre = j13.slice(0, 7);
+  const seen = new Set(), out = [];
+  S.master.forEach(r => { const jan = String(r[7] || ''); if (jan.slice(0, 7) === pre && !seen.has(r[0])) { seen.add(r[0]); out.push(r[0]); } });
+  return out;
+}
+function openSearch(msg, cb, initial, preset) {
   paused = true;
-  searchCb = cb;
+  searchCb = cb; searchPreset = preset && preset.length ? preset : null;
   $('#srMsg').textContent = msg || '';
   $('#srInput').value = initial || '';
   renderSearch();
@@ -732,12 +740,16 @@ function closeSearch() { $('#searchSheet').classList.remove('on'); searchCb = nu
 function renderSearch() {
   const q = normName($('#srInput').value);
   let res = [];
+  if (searchPreset) {
+    // 同じメーカーの品目を先に出す
+    res = searchPreset.map(yj => S.idx.list.find(x => x.yj === yj)).filter(x => x && (!q || x.n.indexOf(q) >= 0)).slice(0, 60);
+  }
   if (q) {
-    res = S.idx.list.filter(x => x.n.indexOf(q) >= 0).slice(0, 40);
+    const add = x => { if (res.indexOf(x) < 0) res.push(x); };
+    S.idx.list.filter(x => x.n.indexOf(q) >= 0).slice(0, 40).forEach(add);
     if (res.length < 5 && q.length >= 2) {
       const bg = bigrams(q);
-      const more = S.idx.list.map(x => ({ x, s: dice(bg, x.bg) })).filter(o => o.s > 0.3).sort((a, b) => b.s - a.s).slice(0, 10).map(o => o.x);
-      more.forEach(x => { if (res.indexOf(x) < 0) res.push(x); });
+      S.idx.list.map(x => ({ x, s: dice(bg, x.bg) })).filter(o => o.s > 0.3).sort((a, b) => b.s - a.s).slice(0, 10).forEach(o => add(o.x));
     }
   }
   $('#srList').innerHTML = res.map(x => {
