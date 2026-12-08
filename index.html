@@ -558,11 +558,36 @@ async function loadZX() {
   }
   throw new Error('バーコード読み取りの部品を読み込めませんでした。電波を確認してください');
 }
-async function decodeImageData(img) {
+async function decodeImageData(img, extra) {
   const z = await loadZX();
-  const opt = { tryHarder: true, maxNumberOfSymbols: 4 };
+  const opt = Object.assign({ tryHarder: true, maxNumberOfSymbols: 4 }, extra || {});
   const r = z.readBarcodes ? await z.readBarcodes(img, opt) : await z.readBarcodesFromImageData(img, opt);
   return (r || []).filter(x => x.text && x.isValid !== false);
+}
+// 写真から読む：大きさ・切り取り・白黒の方法を変えて何回か試す
+async function decodePhoto(file) {
+  const z = await loadZX();
+  const ok = r => r && r.length;
+  let r;
+  // ① 元の画像をそのまま（いちばん細かい）
+  if (z.readBarcodes) { try { r = await decodeImageData(file); if (ok(r)) return r; } catch (e) {} }
+  const big = await fileToCanvas(file, 4000);
+  const g = big.getContext('2d');
+  const tries = [
+    () => decodeImageData(g.getImageData(0, 0, big.width, big.height)),
+    () => decodeImageData(g.getImageData(0, 0, big.width, big.height), { binarizer: 'GlobalHistogram' }),
+    () => { const w = Math.round(big.width * 0.6), h = Math.round(big.height * 0.6); return decodeImageData(g.getImageData(Math.round((big.width - w) / 2), Math.round((big.height - h) / 2), w, h)); },
+    () => { const c = scaleCanvas(big, 0.5); return decodeImageData(c.getContext('2d').getImageData(0, 0, c.width, c.height)); },
+    () => { const c = scaleCanvas(big, 0.3); return decodeImageData(c.getContext('2d').getImageData(0, 0, c.width, c.height)); }
+  ];
+  for (const t of tries) { try { r = await t(); if (ok(r)) return r; } catch (e) {} }
+  return [];
+}
+function scaleCanvas(src, k) {
+  const c = document.createElement('canvas');
+  c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c;
 }
 let stream = null, scanning = false, paused = false, lastCode = '', lastAt = 0;
 const video = $('#video'), cv = document.createElement('canvas'), ctx = cv.getContext('2d', { willReadFrequently: true });
@@ -612,8 +637,7 @@ $('#filePhoto').onchange = async e => {
   if (!f) return;
   busy(true, 'バーコードを探しています…');
   try {
-    const img = await fileToCanvas(f, 2400);
-    const r = await decodeImageData(img.getContext('2d').getImageData(0, 0, img.width, img.height));
+    const r = await decodePhoto(f);
     busy(false);
     const codes = r.map(x => parseCode(x.text)).filter(p => p.kind === 'gtin' || p.kind === 'jan' || p.kind === 'shelf');
     if (!codes.length) { beep(false); return alert('バーコードが見つかりませんでした。もう少し近づけて、ピントを合わせて撮ってください'); }
