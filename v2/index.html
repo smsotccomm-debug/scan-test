@@ -234,16 +234,17 @@ input.flash{background:var(--main2);border-color:var(--main)}
 <section id="v-receipt">
   <div class="card">
     <h2>Cコレクト2のレシート</h2>
-    <p class="sub" style="margin-top:0">iPhoneの「テキストをスキャン」でレシートの文字を下の枠に入れると、薬品名と数量を読み取り、在庫一覧の品目（YJコード）に合わせて登録します。患者さんの情報が写らないようにしてください。</p>
-    <div class="sub" style="margin:6px 0">① 下の枠をタップし、もう一度タップ<br>② 出てきたメニューの「テキストをスキャン」を押す<br>③ レシートの品名〜合計の部分を写して「挿入」<br>長いレシートは、続きを写して同じ枠に追加できます。</div>
+    <p class="sub" style="margin-top:0">レシートを撮影すると、薬品名と数量を読み取り、在庫一覧の品目（YJコード）に合わせて登録します。スキャンした分と同じYJで合算されます。患者さんの情報が写らないように、品名から合計の部分だけを撮ってください。</p>
+    <button class="btn wide" id="btnReceipt">レシートを撮影して読む</button>
+    <p class="sub">写真の文字は、お使いのGoogleアカウントのドライブで読み取り（前の版と同じ）、読み終えたらすぐ削除します。つながらないときは、スマホの中で読みます。</p>
+    <details style="margin-top:8px"><summary class="sub">写真で読めないとき（iPhoneの「テキストをスキャン」）</summary>
+    <div class="sub" style="margin:6px 0">① 下の枠をタップし、もう一度タップ<br>② 出てきたメニューの「テキストをスキャン」を押す<br>③ レシートの品名〜合計の部分を写して「挿入」</div>
     <textarea class="t" id="rcText" rows="5" placeholder="ここをタップ →「テキストをスキャン」" style="width:100%;min-height:110px"></textarea>
     <div class="btns" style="margin-top:8px">
-      <button class="btn" id="btnRcParse" style="flex:1">読み取る</button>
+      <button class="btn line" id="btnRcParse" style="flex:1">読み取る</button>
       <button class="btn gray" id="btnRcClear">枠を空にする</button>
     </div>
-    <div class="btns" style="margin-top:10px">
-      <button class="btn line wide" id="btnReceipt">写真で読む（予備・読み間違いが多め）</button>
-    </div>
+    </details>
     <input type="file" id="fileReceipt" accept="image/*" capture="environment" class="hide">
   </div>
   <div id="rcptResult"></div>
@@ -311,6 +312,7 @@ input.flash{background:var(--main2);border-color:var(--main)}
       <li>「全件：調剤包装単位・販売包装単位・元梱包装単位コードファイル」のZIP（約1.6MB）をタップして保存する</li>
       <li>下のボタンで、保存したファイルを選ぶ</li>
     </ol>
+    <p class="sub">以前の棚卸アプリで使っていたヒートのコード一覧（品名とGS1コードが並んだ表）があれば、CSVで書き出して同じボタンで選んでも取り込めます。</p>
     <button class="btn wide line" id="btnMedis">コード表のファイルを選ぶ</button>
     <input type="file" id="fileMedis" accept=".zip,.txt,.csv,application/zip,text/plain" class="hide">
     <div id="medisInfo" class="sub" style="margin-top:6px"></div>
@@ -1156,7 +1158,7 @@ function onCode(text) {
   paused = true;
   $('#camMsg').textContent = '在庫一覧にないバーコード：' + p.value;
   searchCtx = { code: p.value, exp: p.exp || '', lot: p.lot || '' };
-  openSearch((p.kind === 'gtin' && p.value[0] === '0' ? 'ヒートなどのバーコード' : 'このバーコード') + '（' + p.value + '）は在庫一覧のJANコードと番号が違うため、このコードだけ初回に品目を選んでください。選ぶと全部のスマホで覚え、次からはスキャンだけで品名が出ます。在庫一覧にない薬なら、下の「リストにない薬として登録」を押してください。', pick => {
+  openSearch((ls('medisInfo') ? '' : '【設定で「ヒートのコード表（MEDIS）」を取り込むと、選ばずに品名が出るようになります】') + (p.kind === 'gtin' && p.value[0] === '0' ? 'ヒートなどのバーコード' : 'このバーコード') + '（' + p.value + '）は在庫一覧のJANコードと番号が違うため、このコードだけ初回に品目を選んでください。選ぶと全部のスマホで覚え、次からはスキャンだけで品名が出ます。在庫一覧にない薬なら、下の「リストにない薬として登録」を押してください。', pick => {
     S.codes[p.value] = pick;
     api('learnCode', { code: p.value, yj: pick }).catch(() => {});
     showHit(pick, p);
@@ -1465,11 +1467,11 @@ async function medisUnzip(buf) {
   throw new Error('ZIPの中にコード表（TXT）が見つかりませんでした');
 }
 function medisDecode(u8) {
+  // UTF-8として正しく読めればUTF-8（Excelの書き出しなど）、だめならShift_JIS（MEDISのファイル）
   let t = '';
-  try { t = new TextDecoder('shift_jis').decode(u8); } catch (e) { t = ''; }
-  const bad = s => (s.slice(0, 20000).match(/�/g) || []).length;
-  if (!t || bad(t) > 20) { const t2 = new TextDecoder('utf-8').decode(u8); if (!t || bad(t2) < bad(t)) t = t2; }
-  return t.replace(/^﻿/, '');
+  try { t = new TextDecoder('utf-8', { fatal: true }).decode(u8); }
+  catch (e) { try { t = new TextDecoder('shift_jis').decode(u8); } catch (e2) { t = new TextDecoder('utf-8').decode(u8); } }
+  return t.replace(/^\uFEFF/, '');
 }
 function medisSplit(line, tab) {
   if (tab) return line.split('\t').map(s => s.replace(/^"|"$/g, '').trim());
@@ -1493,35 +1495,49 @@ function medisYj(code, idx) {
   return '';
 }
 // テキスト全体 → 在庫一覧に合った分の { codes, packs, items, rows, matched }
-// 1回目：在庫一覧のJAN・薬価コードで直接つながる行を探す。2回目：同じヒートのコードを持つ別の箱（500錠箱など）にも広げる
+// 列の位置がずれていても読めるように、14桁・13桁の数字はどの列にあってもコードとして扱う。
+// つなぎ方：①在庫一覧のJAN ②薬価コード＝YJ ③販売名・告示名称＝在庫一覧の医薬品名 ④同じヒートのコードを持つ別の箱
+const MEDIS_NAME_COLS = [3, 9, 30];
 function medisBuild(text, idx, learned) {
   const lines = text.split(/\r?\n/), C = MEDIS_COL;
-  const tab = (lines[0] || '').split('\t').length > (lines[0] || '').split(',').length;
+  const head = lines.find(l => /\d{14}/.test(l)) || lines[0] || '';
+  const tab = head.split('\t').length > head.split(',').length;
   const recs = [];
+  let cols = 0;
   for (const line of lines) {
-    if (!line) continue;
+    if (!line || !/\d{13}/.test(line)) continue;
     const f = medisSplit(line, tab);
-    if (f.length < 33) continue;
-    const heat = medisDigits(f[C.heat]), sale = medisDigits(f[C.sale]), moto = medisDigits(f[C.moto]), logi = medisDigits(f[C.logi]);
-    if (heat.length !== 14 && sale.length !== 14) continue;
-    recs.push({ f, heat, sale, moto, logi, all: [sale, logi, heat, moto].filter(x => x.length === 13 || x.length === 14), yj: '' });
+    const all = [], yakka = [];
+    f.forEach(x => {
+      const v = String(x).normalize('NFKC').trim();
+      if (/^\d{14}$/.test(v) || /^\d{13}$/.test(v)) { [v].concat(v.length === 13 ? ['0' + v] : []).forEach(x => { if (all.indexOf(x) < 0) all.push(x); }); }
+      else if (/^\d{7}[A-Z][0-9A-Z]{4}$/i.test(v)) yakka.push(v.toUpperCase());
+    });
+    if (!all.some(v => v.length === 14)) continue;
+    cols = Math.max(cols, f.length);
+    const pos = f.length >= 33 && /^\d{14}$/.test(medisDigits(f[C.heat]) || medisDigits(f[C.sale]));
+    recs.push({ f, pos, all, yakka, heat: pos ? medisDigits(f[C.heat]) : '', sale: pos ? medisDigits(f[C.sale]) : '', yj: '' });
   }
   const via = {};
   recs.forEach(r => {
     for (const c of r.all) { r.yj = (learned && learned[c]) || medisYj(c, idx); if (r.yj) break; }
-    const yakka = String(r.f[C.yakka] || '').normalize('NFKC').trim();
-    if (!r.yj && yakka && idx.byYJ[yakka]) r.yj = yakka;
+    if (!r.yj) r.yj = r.yakka.find(y => idx.byYJ[y]) || '';
+    if (!r.yj) for (const k of (r.pos ? MEDIS_NAME_COLS : r.f.map((_, i) => i))) {
+      const n = r.f[k] ? normName(String(r.f[k]).split(/\s{2,}/)[0]) : '';
+      if (n && idx.nameIdx[n]) { r.yj = idx.nameIdx[n]; break; }
+    }
     if (r.yj && !idx.byYJ[r.yj]) r.yj = '';
     if (r.yj) r.all.forEach(c => { if (!via[c]) via[c] = r.yj; });
   });
   recs.forEach(r => { if (!r.yj) for (const c of r.all) if (via[c]) { r.yj = via[c]; break; } });
   const codes = {}, packs = {}, packYj = {}, hit = new Set();
   let matched = 0;
-  recs.forEach(({ f, heat, sale, moto, yj }) => {
+  recs.forEach(({ f, pos, all, heat, sale, yj }) => {
     if (!yj) return;
     matched++; hit.add(yj);
+    all.forEach(c => { if (c.length === 14 && !(learned && learned[c]) && medisYj(c, idx) !== yj) codes[c] = yj; });
+    if (!pos) return;
     const it = idx.byYJ[yj], unit = medisUnit(it.unit);
-    [heat, sale, moto].forEach(c => { if (c.length === 14 && !(learned && learned[c]) && medisYj(c, idx) !== yj) codes[c] = yj; });
     const tot = Number(String(f[C.totN] || '').normalize('NFKC'));
     if (sale.length === 14 && tot > 0 && unit && medisUnit(f[C.totU]) === unit) { packs[sale] = tot; packYj[sale] = yj; }
     const one = Number(String(f[C.unitN] || '').normalize('NFKC'));
@@ -1529,7 +1545,7 @@ function medisBuild(text, idx, learned) {
     const form = String(f[C.form] || '').normalize('NFKC').toUpperCase();
     if (heat.length === 14 && one > 1 && unit && medisUnit(f[C.unitU]) === unit && /PTP|SP|シート|ヒート|分包/.test(form) && !/^(g|ml|mg)$/.test(unit)) { packs[heat] = one; packYj[heat] = yj; }
   });
-  return { codes, packs, packYj, items: hit.size, rows: recs.length, matched };
+  return { codes, packs, packYj, items: hit.size, yjs: [...hit], rows: recs.length, matched, lines: lines.length, cols, tab };
 }
 function medisLocal() {
   try { return { codes: JSON.parse(ls('medisCodes') || '{}'), packs: JSON.parse(ls('medisPacks') || '{}') }; }
@@ -1547,7 +1563,7 @@ $('#fileMedis').onchange = async e => {
     let u8 = new Uint8Array(await f.arrayBuffer());
     if (u8[0] === 0x50 && u8[1] === 0x4b) u8 = await medisUnzip(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength));
     const r = medisBuild(medisDecode(u8), S.idx, S.codes);
-    if (!r.rows) { busy(false); return alert('このファイルはMEDISの「調剤包装単位・販売包装単位・元梱包装単位コードファイル」ではないようです。もう一つのファイル（販売名・調剤包装単位コードファイル）を選んでいないか確認してください。'); }
+    if (!r.rows) { busy(false); return alert('このファイルからコードが見つかりませんでした（' + r.lines + '行・ファイル名 ' + f.name + '）。MEDISの「調剤包装単位・販売包装単位・元梱包装単位コードファイル」のZIPかTXTを選んでください。'); }
     const codeList = Object.keys(r.codes).map(code => ({ code, yj: r.codes[code] }));
     const packList = Object.keys(r.packs).filter(k => !S.packs[k]).map(key => ({ key, size: r.packs[key], unit: S.idx.byYJ[r.packYj[key]].unit }));
     // このスマホに保存（次に開いたときも使う）
@@ -1564,11 +1580,17 @@ $('#fileMedis').onchange = async e => {
       for (let i = 0; i < packList.length; i += 500) await api('setPack', { list: packList.slice(i, i + 500) });
     } catch (err) { shared = false; }
     busy(false);
-    const msg = 'コード表 ' + r.rows.toLocaleString() + '行を読み、在庫一覧の ' + r.items + '品目に合いました（在庫一覧は ' + Object.keys(S.idx.byYJ).length + '品目）。' +
-      'ヒート・箱のコード ' + codeList.length + '件、箱の量 ' + packList.length + '件を登録しました。' +
+    const all = Object.keys(S.idx.byYJ), linked = new Set(r.yjs);
+    Object.keys(S.codes).forEach(k => { if (k.length === 14 && k[0] === '0') linked.add(S.codes[k]); });
+    const miss = all.filter(y => !linked.has(y)).map(y => S.idx.byYJ[y].name).sort();
+    const pct = all.length ? Math.round((all.length - miss.length) / all.length * 1000) / 10 : 0;
+    const msg = '在庫一覧 ' + all.length + '品目のうち ' + (all.length - miss.length) + '品目（' + pct + '%）は、スキャンするだけで品名が出ます。' +
+      'つながらなかったのは ' + miss.length + '品目です（下の一覧）。' +
+      '\nコード表 ' + r.rows.toLocaleString() + '行／ヒート・箱のコード ' + codeList.length + '件、箱の量 ' + packList.length + '件を登録' +
       (shared ? '' : '\nサーバーが古いため、このスマホだけに入れました。ほかのスマホでも同じファイルを取り込んでください。');
-    $('#medisInfo').textContent = msg + '（' + new Date().toLocaleDateString('ja-JP') + '）';
-    ls('medisInfo', $('#medisInfo').textContent);
+    $('#medisInfo').innerHTML = esc(msg + '（' + new Date().toLocaleDateString('ja-JP') + '）').replace(/\n/g, '<br>') +
+      (miss.length ? '<details style="margin-top:6px"><summary>つながらなかった品目（' + miss.length + '）</summary><div style="max-height:40vh;overflow:auto">' + miss.map(esc).join('<br>') + '</div></details>' : '');
+    ls('medisInfo', msg + '（' + new Date().toLocaleDateString('ja-JP') + '）');
     alert(msg);
   } catch (err) { busy(false); alert('コード表を読めませんでした：' + err.message); }
 };
@@ -1606,12 +1628,24 @@ $('#fileReceipt').onchange = async e => {
       const p = r.map(x => parseCode(x.text)).find(p => p.kind === 'receipt');
       if (p) barNo = p.value;
     } catch (err) {}
-    busy(true, 'スマホの中で文字を読み取っています…');
-    const w = await getOcr();
-    const text = (await w.recognize(toGray(c))).data.text;
+    // 前の版と同じく、まずGoogleドライブの文字読み取り（GAS）で読み、だめならスマホの中で読む
+    let text = '', how = 'drive', driveErr = '';
+    if (S.api && S.api !== 'try') {
+      busy(true, 'レシートを読み取っています…（10秒ほど）');
+      try { text = (await api('ocr', { image: c.toDataURL('image/jpeg', 0.88).split(',')[1] })).text || ''; }
+      catch (err) { driveErr = err.message || String(err); }
+    }
+    if (!parseReceipt(text).items.length) {
+      if (!driveErr && S.api && S.api !== 'try') driveErr = 'Googleドライブで読んだ文字から品目が見つかりませんでした';
+      how = 'phone';
+      busy(true, 'スマホの中で文字を読み取っています…');
+      const w = await getOcr();
+      text = (await w.recognize(toGray(c))).data.text;
+    }
     busy(false);
-    const n = receiptFromText(text, barNo, 'phone');
-    if (!n) toast('品目が見つかりませんでした。「テキストをスキャン」をお使いください', 4000);
+    const n = receiptFromText(text, barNo, how);
+    if (driveErr) toast('ドライブで読めませんでした：' + driveErr + (n ? '' : '。「テキストをスキャン」をお使いください'), 6000);
+    else if (!n) toast('品目が見つかりませんでした。「テキストをスキャン」をお使いください', 4000);
   } catch (err) { busy(false); alert(err.message); }
 };
 function renderReceipt() {
@@ -1629,7 +1663,7 @@ function renderReceipt() {
   box.innerHTML =
     '<div class="card"><h2>読み取り結果（' + R.lines.length + '品目）</h2>' +
     '<label class="f" style="margin-top:0">履歴番号（二重取り込み防止）</label><input class="t" id="rcNo" value="' + esc(R.no) + '" placeholder="R026006479">' +
-    '<div class="sub" style="margin-top:6px">' + esc(R.date) + '　読み取り：' + (R.how === 'phone' ? '写真（予備）' : 'テキストをスキャン') + '</div>' +
+    '<div class="sub" style="margin-top:6px">' + esc(R.date) + '　読み取り：' + (R.how === 'phone' ? '写真（スマホで読み取り）' : R.how === 'drive' ? '写真（Googleドライブで読み取り）' : 'テキストをスキャン') + '</div>' +
     '<label class="f">登録する棚番</label><select class="t" id="rcShelf">' + shelves.map(s => '<option' + (s === R.shelf ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select>' +
     '<div style="margin-top:10px">' + (chk.length ? '<span class="tag ' + (allOk ? 'ok' : 'ng') + '">合計チェック</span> <span class="sub">' + esc(chk.join('　')) + '</span>' : '<span class="tag warn">合計欄を読めませんでした</span>') + '</div>' +
     '</div>' +

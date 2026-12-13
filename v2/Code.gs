@@ -250,6 +250,32 @@ ACTIONS.deleteCount = function (q, st) {
   throw new Error('取り消す記録が見つかりません');
 };
 
+// レシートの写真の文字を読む（前の版と同じく、Googleドライブの文字読み取りを使う）
+// 写真は一時的にドライブに置いて文字にしたら、すぐ削除します
+ACTIONS.ocr = function (q) {
+  var img = String(q.image || '');
+  if (!img) throw new Error('写真がありません');
+  var blob = Utilities.newBlob(Utilities.base64Decode(img), 'image/jpeg', 'receipt.jpg');
+  var token = ScriptApp.getOAuthToken();
+  var boundary = 'tana' + Date.now();
+  var meta = JSON.stringify({ name: 'tana_receipt_' + Date.now(), mimeType: 'application/vnd.google-apps.document' });
+  var body = Utilities.newBlob('--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n--' + boundary + '\r\nContent-Type: image/jpeg\r\n\r\n').getBytes()
+    .concat(blob.getBytes()).concat(Utilities.newBlob('\r\n--' + boundary + '--').getBytes());
+  var res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&ocrLanguage=ja&fields=id', {
+    method: 'post', contentType: 'multipart/related; boundary=' + boundary, payload: body,
+    headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+  if (res.getResponseCode() >= 300) throw new Error('ドライブで読み取れませんでした（' + res.getResponseCode() + '）');
+  var id = JSON.parse(res.getContentText()).id;
+  try {
+    var t = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/export?mimeType=text/plain', { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+    return { ok: true, text: t.getContentText('UTF-8') };
+  } finally {
+    UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id, { method: 'delete', headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+  }
+};
+// ドライブを使う許可（このままにしておいてください）
+function needDrive_() { DriveApp.getRootFolder(); }
+
 ACTIONS.learnCode = function (q) {
   var code = String(q.code || ''), yj = String(q.yj || '');
   if (!code || !yj) return { ok: true };
