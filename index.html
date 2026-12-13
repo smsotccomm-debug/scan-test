@@ -156,8 +156,16 @@ pre.raw{white-space:pre-wrap;font-size:12px;background:#f4f6f7;border-radius:8px
 <section id="v-receipt">
   <div class="card">
     <h2>Cコレクト2のレシート</h2>
-    <p class="sub" style="margin-top:0">レシートを撮影すると、薬品名と数量を読み取り、在庫一覧の品目（YJコード）に合わせて登録します。患者さんの情報が写らないように撮ってください。</p>
-    <button class="btn wide" id="btnReceipt">レシートを撮影する</button>
+    <p class="sub" style="margin-top:0">iPhoneの「テキストをスキャン」でレシートの文字を下の枠に入れると、薬品名と数量を読み取り、在庫一覧の品目（YJコード）に合わせて登録します。患者さんの情報が写らないようにしてください。</p>
+    <div class="sub" style="margin:6px 0">① 下の枠をタップし、もう一度タップ<br>② 出てきたメニューの「テキストをスキャン」を押す<br>③ レシートの品名〜合計の部分を写して「挿入」<br>長いレシートは、続きを写して同じ枠に追加できます。</div>
+    <textarea class="t" id="rcText" rows="5" placeholder="ここをタップ →「テキストをスキャン」" style="width:100%;min-height:110px"></textarea>
+    <div class="btns" style="margin-top:8px">
+      <button class="btn" id="btnRcParse" style="flex:1">読み取る</button>
+      <button class="btn gray" id="btnRcClear">枠を空にする</button>
+    </div>
+    <div class="btns" style="margin-top:10px">
+      <button class="btn line wide" id="btnReceipt">写真で読む（予備）</button>
+    </div>
     <input type="file" id="fileReceipt" accept="image/*" capture="environment" class="hide">
   </div>
   <div id="rcptResult"></div>
@@ -369,6 +377,7 @@ function parseReceipt(text) {
   const tokenRe = /^[\[［(（【〔{][^\]］)）】〕}]{1,3}[\]］)）】〕}]/;
   const drugLike = /(錠|カプセル|カフ.?セル|散|顆粒|細粒|シロップ|液|軟膏|クリーム|ゲル|テープ|パップ|mg|μg|g|ml|mL|%)/;
   let cur = null, inBody = false, inTotal = false;
+  const orphans = []; // どの品名にも付かなかった数量
   const push = () => { if (cur) { cur.name = cur.name.trim(); out.items.push(cur); } cur = null; };
   for (const ln of lines) {
     const flat = ln.replace(/\s/g, '');
@@ -382,7 +391,10 @@ function parseReceipt(text) {
     if (/^[-ー_=]{5,}$/.test(flat)) continue;
     const q = flat.match(qtyRe);
     if (q) {
-      if (cur && cur.qty == null) { cur.qty = Number(q[1]); cur.ho = !!q[2]; push(); }
+      // 前の品名にまだ数量が無いとき＝品名が先にまとめて並んでいる
+      const stacked = out.items.some(x => x.qty == null);
+      if (cur && cur.qty == null && !stacked) { cur.qty = Number(q[1]); cur.ho = !!q[2]; push(); }
+      else { push(); orphans.push({ qty: Number(q[1]), ho: !!q[2] }); }
       continue;
     }
     // 名前と数量が同じ行にくっついた場合
@@ -401,6 +413,12 @@ function parseReceipt(text) {
     if (qv != null) { cur.qty = qv; cur.ho = ho; push(); }
   }
   push();
+  // 品名だけが先に並び、数量が後でまとめて出た場合は、上から順に組み合わせる
+  const noQty = out.items.filter(x => x.qty == null);
+  if (noQty.length && orphans.length) {
+    const tail = orphans.slice(-noQty.length);
+    if (tail.length === noQty.length) noQty.forEach((x, i) => { x.qty = tail[i].qty; x.ho = tail[i].ho; });
+  }
   return out;
 }
 /*LOGIC-END*/
@@ -806,6 +824,26 @@ function toGray(src) {
 
 /* ---------- レシート ---------- */
 let R = null;
+// 読み取った文字 → 画面の結果
+function receiptFromText(text, barNo, how) {
+  const pr = parseReceipt(text);
+  R = { no: barNo || pr.receiptNo, date: pr.date, totals: pr.totals, raw: text, how: how || 'text', shelf: S.shelf || '予製',
+    lines: pr.items.map(x => { const m = matchName(x.name, S.idx, S.names); return { raw: x.name, n: m.n, yj: m.yj, how: m.how, cands: m.cands, qty: x.qty, ho: x.ho, off: false, changed: false }; }) };
+  renderReceipt();
+  return pr.items.length;
+}
+function parseRcText(quiet) {
+  if (!S.master.length) return toast('先に在庫一覧CSVを取り込んでください');
+  const t = $('#rcText').value.trim();
+  if (!t) { if (!quiet) toast('枠にレシートの文字を入れてください'); return; }
+  const n = receiptFromText(t, '', 'text');
+  if (!n && !quiet) toast('品目が見つかりませんでした。品名と数量の部分が入っているか確認してください');
+}
+$('#btnRcParse').onclick = () => parseRcText(false);
+$('#btnRcClear').onclick = () => { $('#rcText').value = ''; R = null; renderReceipt(); };
+let rcTimer = null;
+// 「挿入」したら自動で読み取る（少し待ってから）
+$('#rcText').addEventListener('input', () => { clearTimeout(rcTimer); rcTimer = setTimeout(() => parseRcText(true), 900); });
 $('#btnReceipt').onclick = () => { if (!S.master.length) return toast('先に在庫一覧CSVを取り込んでください'); $('#fileReceipt').click(); };
 $('#fileReceipt').onchange = async e => {
   const f = e.target.files[0]; e.target.value = '';
@@ -820,21 +858,19 @@ $('#fileReceipt').onchange = async e => {
       const p = r.map(x => parseCode(x.text)).find(p => p.kind === 'receipt');
       if (p) barNo = p.value;
     } catch (err) {}
-    // まずGoogleドライブで読み、だめならスマホの中で読む
-    let text = '', how = 'drive';
-    try { text = (await api('ocr', { image: b64 })).text; } catch (err) { text = ''; }
+    // まずGoogleドライブで読み、だめならスマホの中で読む（だめだった理由は画面に出す）
+    let text = '', how = 'drive', driveErr = '';
+    try { text = (await api('ocr', { image: b64 })).text || ''; } catch (err) { text = ''; driveErr = err.message || String(err); }
     if (!parseReceipt(text).items.length) {
+      if (!driveErr) driveErr = 'Googleドライブで読んだ文字から品目が見つかりませんでした';
       how = 'phone';
       busy(true, 'スマホの中で文字を読み取っています…');
       const w = await getOcr();
       text = (await w.recognize(toGray(c))).data.text;
     }
-    const o = { text };
-    const pr = parseReceipt(o.text);
-    R = { no: barNo || pr.receiptNo, date: pr.date, totals: pr.totals, raw: o.text, shelf: S.shelf || '予製',
-      lines: pr.items.map(x => { const m = matchName(x.name, S.idx, S.names); return { raw: x.name, n: m.n, yj: m.yj, how: m.how, cands: m.cands, qty: x.qty, ho: x.ho, off: false, changed: false }; }) };
     busy(false);
-    renderReceipt();
+    const n = receiptFromText(text, barNo, how);
+    if (driveErr) toast('ドライブで読めませんでした：' + driveErr + (n ? '' : '。「テキストをスキャン」をお使いください'), 6000);
   } catch (err) { busy(false); alert(err.message); }
 };
 function renderReceipt() {
@@ -851,7 +887,7 @@ function renderReceipt() {
   box.innerHTML =
     '<div class="card"><h2>読み取り結果（' + R.lines.length + '品目）</h2>' +
     '<label class="f" style="margin-top:0">履歴番号（二重取り込み防止）</label><input class="t" id="rcNo" value="' + esc(R.no) + '" placeholder="R026006479">' +
-    '<div class="sub" style="margin-top:6px">' + esc(R.date) + '</div>' +
+    '<div class="sub" style="margin-top:6px">' + esc(R.date) + (R.how ? '　読み取り：' + esc({ text: 'テキストをスキャン', drive: 'Googleドライブ', phone: 'スマホ内（予備）' }[R.how] || R.how) : '') + '</div>' +
     '<label class="f">登録する棚番</label><select class="t" id="rcShelf">' + ['予製'].concat(S.shelves.filter(s => s !== '予製')).map(s => '<option' + (s === R.shelf ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select>' +
     '<div style="margin-top:10px">' + (chk.length ? '<span class="tag ' + (allOk ? 'ok' : 'ng') + '">合計チェック</span> <span class="sub">' + esc(chk.join('　')) + '</span>' : '<span class="tag warn">合計欄を読めませんでした</span>') + '</div>' +
     '</div>' +
@@ -897,7 +933,7 @@ async function submitReceipt() {
     entries.forEach(e => addLast(e, r.totals && r.totals[e.yj]));
     busy(false);
     toast(entries.length + '品目を登録しました');
-    R = null; renderReceipt();
+    R = null; $('#rcText').value = ''; renderReceipt();
   } catch (e) { busy(false); alert(e.message); }
 }
 
