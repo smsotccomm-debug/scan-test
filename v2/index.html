@@ -1,0 +1,1811 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<title>医薬品棚卸し（新）</title>
+<style>
+:root{--main:#1f6f5c;--main2:#e6f2ee;--warn:#b7791f;--warnbg:#fdf3e1;--ng:#c0392b;--ngbg:#fbe9e7;--line:#d9dee2;--txt:#1d2327;--sub:#5f6b73;}
+*{box-sizing:border-box}
+html,body{margin:0;background:#f4f6f7;color:var(--txt);font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:16px;-webkit-text-size-adjust:100%}
+button,input,select,textarea{font:inherit}
+header{position:sticky;top:0;z-index:20;background:var(--main);color:#fff;padding:calc(env(safe-area-inset-top) + 8px) 12px 8px}
+header .row{display:flex;align-items:center;gap:8px}
+header .ttl{font-weight:700;flex:1;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+header select{background:#fff;color:var(--txt);border:0;border-radius:8px;padding:6px 8px;max-width:48vw}
+#queueBar{display:none;margin-top:6px;background:#fff3cd;color:#6b4e00;border-radius:8px;padding:6px 10px;font-size:14px}
+main{padding:12px 12px 96px}
+section{display:none}
+section.on{display:block}
+.card{background:#fff;border:1px solid var(--line);border-radius:12px;padding:12px;margin-bottom:12px}
+.card h2{font-size:17px;margin:0 0 8px}
+.sub{color:var(--sub);font-size:13px}
+.btn{display:inline-flex;align-items:center;justify-content:center;gap:6px;border:0;border-radius:10px;padding:12px 14px;background:var(--main);color:#fff;font-weight:700;min-height:46px}
+.btn.wide{width:100%}
+.btn.gray{background:#e9edf0;color:var(--txt)}
+.btn.line{background:#fff;color:var(--main);border:1.5px solid var(--main)}
+.btn.red{background:var(--ng)}
+.btn.sm{min-height:34px;padding:6px 10px;font-size:14px;border-radius:8px}
+.btns{display:flex;gap:8px;flex-wrap:wrap}
+.btns>.btn{flex:1}
+label.f{display:block;margin:10px 0 4px;font-size:14px;color:var(--sub)}
+input.t,select.t,textarea.t{width:100%;border:1.5px solid var(--line);border-radius:10px;padding:11px 12px;background:#fff}
+textarea.t{min-height:120px}
+nav{position:fixed;left:0;right:0;bottom:0;z-index:20;display:flex;background:#fff;border-top:1px solid var(--line);padding-bottom:env(safe-area-inset-bottom)}
+nav button{flex:1;border:0;background:none;padding:9px 2px 8px;font-size:12px;color:var(--sub)}
+nav button b{display:block;font-size:20px;line-height:1.2}
+nav button.on{color:var(--main);font-weight:700}
+#camBox{position:relative;background:#000;border-radius:12px;overflow:hidden;aspect-ratio:4/3;display:none}
+#camBox video{width:100%;height:100%;object-fit:cover;display:block}
+#camBox .guide{position:absolute;left:8%;right:8%;top:32%;height:36%;border:2px solid rgba(255,255,255,.85);border-radius:10px;box-shadow:0 0 0 999px rgba(0,0,0,.28)}
+#camBox .msg{position:absolute;left:0;right:0;bottom:8px;text-align:center;color:#fff;font-size:13px;text-shadow:0 1px 2px #000}
+#torchBtn{position:absolute;right:8px;top:8px;display:none}
+.sheet{position:fixed;inset:0;z-index:40;background:rgba(0,0,0,.4);display:none;align-items:flex-end}
+.sheet.on{display:flex}
+.sheet .in{background:#fff;width:100%;max-height:88vh;overflow:auto;border-radius:16px 16px 0 0;padding:16px 14px calc(16px + env(safe-area-inset-bottom))}
+.iname{font-size:19px;font-weight:700;margin:2px 0 4px}
+.qty{display:flex;gap:8px;align-items:center;margin:12px 0}
+.qty input{flex:1;font-size:28px;text-align:right;font-weight:700;padding:8px 12px}
+.qtyb{display:grid;grid-template-columns:repeat(4,1fr);gap:6px}
+.list{list-style:none;margin:0;padding:0}
+.list li{padding:10px 4px;border-bottom:1px solid var(--line)}
+.list li:last-child{border-bottom:0}
+.res li{cursor:pointer}
+.res li:active{background:var(--main2)}
+.tag{display:inline-block;font-size:12px;border-radius:6px;padding:1px 6px;background:#eef1f3;color:var(--sub);margin-right:4px}
+.tag.ok{background:var(--main2);color:var(--main)}
+.tag.warn{background:var(--warnbg);color:var(--warn)}
+.tag.ng{background:var(--ngbg);color:var(--ng)}
+.rline{border:1.5px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
+.rline.warn{border-color:#f0c36d;background:#fffaf0}
+.rline.ng{border-color:#e79a90;background:#fff7f6}
+.rline.off{opacity:.45}
+.rline .top{display:flex;gap:8px;align-items:flex-start}
+.rline .top>div{flex:1;min-width:0}
+.rline input.q{width:84px;text-align:right;font-weight:700}
+table.rep{width:100%;border-collapse:collapse;font-size:13px}
+table.rep th,table.rep td{border-bottom:1px solid var(--line);padding:6px 4px;text-align:right;vertical-align:top}
+table.rep th:first-child,table.rep td:first-child{text-align:left}
+table.rep td.m{color:var(--ng);font-weight:700}
+table.rep td.p{color:#1d5fb8;font-weight:700}
+.sum{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.sum div{background:#f4f6f7;border-radius:10px;padding:8px}
+.sum b{display:block;font-size:18px}
+#toast{position:fixed;left:50%;bottom:90px;transform:translateX(-50%);background:rgba(20,30,35,.92);color:#fff;padding:10px 16px;border-radius:10px;z-index:60;display:none;max-width:90vw;text-align:center}
+#busy{position:fixed;inset:0;background:rgba(255,255,255,.7);z-index:70;display:none;align-items:center;justify-content:center;flex-direction:column;gap:10px;font-weight:700}
+#busy.on{display:flex}
+.spin{width:36px;height:36px;border:4px solid #cfd8dc;border-top-color:var(--main);border-radius:50%;animation:sp 1s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.hide{display:none!important}
+#qrArea{display:grid;grid-template-columns:repeat(3,1fr);gap:10px}
+#qrArea .q{border:1px dashed #999;border-radius:8px;padding:8px;text-align:center;break-inside:avoid}
+#qrArea .q div.c{display:flex;justify-content:center}
+#qrArea .q b{display:block;margin-top:6px;font-size:15px}
+pre.raw{white-space:pre-wrap;font-size:12px;background:#f4f6f7;border-radius:8px;padding:8px;max-height:240px;overflow:auto}
+@media print{
+  body.printqr header,body.printqr nav,body.printqr main>section:not(#v-setting),body.printqr #v-setting>.card:not(#qrCard),body.printqr #qrCard .noprint{display:none!important}
+  body.printqr main{padding:0}
+  body.printqr #qrCard{border:0}
+}
+header .sub2{font-size:12px;opacity:.9;margin-top:2px}
+#lockBar{background:var(--ngbg);color:var(--ng);font-size:13px;padding:6px 10px;border-radius:8px;margin-top:6px}
+.qrow{display:flex;align-items:center;gap:6px;margin:8px 0}
+.qrow .lb{min-width:64px;font-weight:700;font-size:15px}
+.qrow .lb small{display:block;font-weight:400;font-size:11px;color:var(--sub)}
+.qrow input.num{width:64px;text-align:center;font-size:20px;padding:8px 4px}
+.qrow input.num2{width:82px;text-align:right;padding:8px 6px}
+.qrow .st{min-width:42px;padding:8px 0;font-size:20px}
+.qrow .x,.qrow .u{color:var(--sub);font-size:14px}
+.total{margin-top:12px;font-size:16px;text-align:right}
+.total b{font-size:26px;color:var(--main)}
+.alert{border-radius:8px;padding:8px 10px;margin:6px 0;font-size:14px;font-weight:700}
+.alert.ng{background:var(--ngbg);color:var(--ng)}
+.alert.warn{background:var(--warnbg);color:var(--warn)}
+.alert.info{background:var(--main2);color:var(--main);font-weight:400}
+.btn[disabled]{opacity:.5}
+.shelfgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(96px,1fr));gap:8px;margin-top:8px}
+.shelfgrid .btn{min-height:58px;font-size:17px;padding:8px 6px}
+.shelfbar{display:flex;align-items:center;gap:8px;background:#fff;border:1px solid var(--line);border-radius:12px;padding:8px 10px;margin-bottom:10px}
+.shelfbar b{font-size:20px;color:var(--main);flex:1}
+.hit{border:2px solid var(--main);box-shadow:0 4px 14px rgba(0,0,0,.12)}
+.hname{font-size:21px;font-weight:800;line-height:1.35;margin:4px 0 6px}
+.hq{display:flex;align-items:center;gap:6px;margin-top:10px;flex-wrap:wrap}
+.hq .lb{font-weight:700;min-width:2.2em}
+.hq .st{min-width:46px;padding:8px;font-size:22px}
+.hq input.num{width:64px;text-align:center;font-size:22px;font-weight:800;padding:8px 4px}
+.hq input.num2{width:92px;text-align:right;font-size:18px;padding:9px 8px}
+.hq .x{font-size:18px;color:var(--sub)}
+input.need{border-color:var(--warn);background:var(--warnbg)}
+#hitSizeMsg{color:var(--warn);font-weight:700;margin-top:4px}
+input.flash{background:var(--main2);border-color:var(--main)}
+.hitchips{margin-top:8px;padding:8px;background:var(--main2);border-radius:10px}
+.hitchips .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+.hitchips .btn{min-height:40px;padding:6px 10px;font-size:14px}
+.hq.plain #hitTimes,.hq.plain #hitSize{display:none}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <div class="ttl" id="hdrTitle">医薬品棚卸し</div>
+    <select id="shelfSel" class="hide" aria-label="棚番"></select>
+  </div>
+  <div class="sub2" id="hdrSess"></div>
+  <div id="lockBar" class="hide">この棚卸は確定済みです（見るだけ）。</div>
+  <div id="queueBar"><span id="queueTxt"></span> <button class="btn sm" id="queueRetry">再送する</button></div>
+</header>
+
+<main>
+<!-- ログイン -->
+<section id="v-login">
+  <div class="card">
+    <h2>棚卸を始める</h2>
+    <div id="apiBox" class="hide">
+      <label class="f">APIのURL（GASのウェブアプリURL）</label>
+      <input class="t" id="inApi" placeholder="https://script.google.com/macros/s/…/exec" autocapitalize="off" autocorrect="off">
+      <p class="sub">URLの作り方は<a href="setup.html">準備の手順</a>をご覧ください。</p>
+      <button class="btn gray sm" id="btnApiOk" style="margin-top:6px">このURLで店舗を読み込む</button>
+    </div>
+    <label class="f">店舗</label>
+    <select class="t" id="selStore"></select>
+    <input class="t hide" id="inStore" placeholder="新しい店舗名（例：本町店）" style="margin-top:8px">
+    <label class="f">PIN（店舗の暗証番号）</label>
+    <input class="t" id="inPin" inputmode="numeric" type="password" placeholder="例：1234">
+    <label class="f">棚卸実施日</label>
+    <input class="t" type="date" id="inStartDate">
+    <div style="margin-top:16px"><button class="btn wide" id="btnLogin">はじめる</button></div>
+    <p class="sub">同じ店舗・同じ棚卸実施日で始めたスマホの分は、何台でも合算します。</p>
+    <p class="sub"><a href="#" id="lnkApi">APIのURLを変える</a></p>
+  </div>
+  <div class="card">
+    <h2>スプレッドシートなしで試す</h2>
+    <p class="sub" style="margin-top:0">カメラで正しく読めるかだけを試せます。ムスビの在庫一覧CSVを、このスマホの中だけで読み込みます（どこにも送りません。記録も残りません）。</p>
+    <button class="btn line wide" id="btnTry">在庫一覧CSVを選んで試す</button>
+    <input type="file" id="fileTry" accept=".csv,text/csv,text/plain" class="hide">
+  </div>
+</section>
+
+<!-- 棚番を選ぶ -->
+<section id="v-shelf">
+  <div class="card">
+    <h2>棚番を選ぶ</h2>
+    <p class="sub" style="margin-top:0">これから数える棚を選んでください。スキャン中に棚番のQRコードを読んでも切り替わります。</p>
+    <div id="shelfBtns" class="shelfgrid"></div>
+    <label class="f">一覧にない棚番</label>
+    <div style="display:flex;gap:8px"><input class="t" id="inShelfNew" style="flex:1" placeholder="例：普通薬（内服）"><button class="btn" id="btnShelfNew">この棚にする</button></div>
+  </div>
+</section>
+
+<!-- スキャン -->
+<section id="v-scan">
+  <div class="card" id="noMasterMsg" style="display:none">
+    <b>この棚卸実施日の在庫一覧CSVがまだ取り込まれていません。</b>
+    <p class="sub">「設定」でムスビの在庫一覧CSVを取り込んでください。</p>
+  </div>
+  <div class="shelfbar"><span class="sub">棚番</span><b id="curShelf">なし</b><button class="btn sm gray" id="btnShelfChg">棚番を変える</button></div>
+  <div id="camBox">
+    <video id="video" playsinline muted></video>
+    <div class="guide"></div>
+    <button class="btn sm gray" id="torchBtn">ライト</button>
+    <div class="msg" id="camMsg">枠の中にバーコードを写してください</div>
+  </div>
+  <div class="btns hide" id="zoomRow" style="margin-top:8px">
+    <button class="btn sm gray" data-z="1">ズーム1倍</button><button class="btn sm gray" data-z="2">2倍</button><button class="btn sm gray" data-z="3">3倍</button>
+  </div>
+  <div class="card hit hide" id="hit">
+    <div id="hitAlert"></div>
+    <div class="hname" id="hitName"></div>
+    <div class="sub" id="hitInfo"></div>
+    <div class="hq">
+      <span class="lb" id="hitLabel">箱</span>
+      <button class="btn gray st" id="hitMinus">−</button>
+      <input class="t num" id="hitN" inputmode="decimal" value="1">
+      <button class="btn gray st" id="hitPlus">＋</button>
+      <span class="x" id="hitTimes">×</span>
+      <input class="t num2" id="hitSize" inputmode="decimal" placeholder="1箱の量">
+      <span class="u" id="hitUnit1"></span>
+    </div>
+    <div class="sub" id="hitSizeMsg"></div>
+    <div class="hitchips hide" id="hitChips"></div>
+    <details id="hitMore"><summary class="sub">バラを足す・有効期限を直す</summary>
+      <div class="qrow"><span class="lb">バラ</span><input class="t" id="hitLoose" inputmode="decimal" placeholder="0" style="flex:1;text-align:right"><span class="u" id="hitUnit2"></span></div>
+      <div class="qrow"><span class="lb">有効期限</span><input class="t" type="date" id="hitExp" style="flex:1"></div>
+    </details>
+    <div class="total">薬価の単位で <b id="hitTotal">0</b> <span id="hitUnit"></span></div>
+    <div class="btns" style="margin-top:10px">
+      <button class="btn gray" id="hitCancel">やめる</button>
+      <button class="btn" id="hitOk" style="flex:2">送信</button>
+    </div>
+  </div>
+  <div class="btns" style="margin:10px 0">
+    <button class="btn line" id="btnCam">カメラを止める</button>
+    <button class="btn line" id="btnPhoto">写真で読む</button>
+    <button class="btn gray" id="btnSearch">品名で探す</button>
+  </div>
+  <input type="file" id="filePhoto" accept="image/*" capture="environment" class="hide">
+  <div class="card">
+    <h2>直近の登録</h2>
+    <ul class="list" id="lastList"><li class="sub">まだありません</li></ul>
+  </div>
+</section>
+
+<!-- レシート -->
+<section id="v-receipt">
+  <div class="card">
+    <h2>Cコレクト2のレシート</h2>
+    <p class="sub" style="margin-top:0">iPhoneの「テキストをスキャン」でレシートの文字を下の枠に入れると、薬品名と数量を読み取り、在庫一覧の品目（YJコード）に合わせて登録します。患者さんの情報が写らないようにしてください。</p>
+    <div class="sub" style="margin:6px 0">① 下の枠をタップし、もう一度タップ<br>② 出てきたメニューの「テキストをスキャン」を押す<br>③ レシートの品名〜合計の部分を写して「挿入」<br>長いレシートは、続きを写して同じ枠に追加できます。</div>
+    <textarea class="t" id="rcText" rows="5" placeholder="ここをタップ →「テキストをスキャン」" style="width:100%;min-height:110px"></textarea>
+    <div class="btns" style="margin-top:8px">
+      <button class="btn" id="btnRcParse" style="flex:1">読み取る</button>
+      <button class="btn gray" id="btnRcClear">枠を空にする</button>
+    </div>
+    <div class="btns" style="margin-top:10px">
+      <button class="btn line wide" id="btnReceipt">写真で読む（予備・読み間違いが多め）</button>
+    </div>
+    <input type="file" id="fileReceipt" accept="image/*" capture="environment" class="hide">
+  </div>
+  <div id="rcptResult"></div>
+</section>
+
+<!-- 一覧 -->
+<section id="v-list">
+  <div class="card">
+    <div class="btns"><button class="btn gray" id="btnListReload">最新にする</button></div>
+    <p class="sub">この棚卸で登録した内容（スマホ全台分・新しい順・最大200件）。間違えたものは「取消」で消せます。</p>
+    <ul class="list" id="allList"></ul>
+  </div>
+</section>
+
+<!-- 差異表 -->
+<section id="v-report">
+  <div class="card">
+    <div class="btns"><button class="btn" id="btnReport">差異表を作る</button></div>
+    <p class="sub">同じ店舗・同じ棚卸日で数えた分は、スマホが何台でも合算します。</p>
+    <div id="repSum" style="margin-top:10px"></div>
+  </div>
+  <div class="card hide" id="repCard">
+    <label class="f" style="margin-top:0">表示</label>
+    <select class="t" id="repFilter">
+      <option value="diff">差異がある品目</option>
+      <option value="zero">数えていない品目（実数0）</option>
+      <option value="off">リストにない品目</option>
+      <option value="shelf">棚番が置き場と違う品目</option>
+      <option value="expiry">有効期限切れ・期限切迫</option>
+      <option value="pend">箱の量が未確定の品目</option>
+      <option value="keika">経過措置の期限切れ・まもなく</option>
+      <option value="exp">期限切れ・返品予定の棚で数えた品目</option>
+      <option value="all">全品目</option>
+    </select>
+    <div class="btns" style="margin:10px 0">
+      <button class="btn line sm" id="btnCsvRep">差異表CSV</button>
+      <button class="btn line sm" id="btnCsvDet">明細CSV</button>
+    </div>
+    <div style="overflow-x:auto"><table class="rep" id="repTable"></table></div>
+  </div>
+  <div class="card hide" id="sendCard">
+    <h2>確定して本部に送信</h2>
+    <div id="sendInfo" class="sub"></div>
+    <button class="btn wide red" id="btnSend" style="margin-top:10px">確定して本部に送信</button>
+  </div>
+</section>
+
+<!-- 設定 -->
+<section id="v-setting">
+  <div class="card">
+    <h2>在庫一覧CSVの取り込み（棚卸の開始）</h2>
+    <p class="sub" style="margin-top:0">はじめの画面で選んだ棚卸実施日の在庫一覧として、ムスビの在庫一覧CSVを取り込みます。理論在庫はこのCSVの在庫数になります。取り込み直しても、数えた分は残ります。</p>
+    <div id="sessInfo" class="sub"></div>
+    <label class="f">棚卸日</label>
+    <input class="t" type="date" id="inDate" disabled>
+    <button class="btn wide line" id="btnCsv" style="margin-top:10px">CSVファイルを選ぶ</button>
+    <input type="file" id="fileCsv" accept=".csv,text/csv,text/plain" class="hide">
+    <div id="csvPreview"></div>
+  </div>
+  <div class="card" id="qrCard">
+    <h2>棚番</h2>
+    <div class="noprint">
+      <p class="sub" style="margin-top:0">1行に1つずつ書きます。CSVの「置き場」は取り込むときに自動で足されます。「期限切れ」「返品予定」を含む棚番で数えた分は、差異表で別に集計します。</p>
+      <textarea class="t" id="inShelves"></textarea>
+      <div class="btns" style="margin-top:8px">
+        <button class="btn" id="btnShelfSave">保存</button>
+        <button class="btn line" id="btnQr">QRコードを表示</button>
+      </div>
+      <div class="btns hide" id="qrPrintBtns" style="margin-top:8px"><button class="btn gray" id="btnPrint">QRコードを印刷</button></div>
+    </div>
+    <div id="qrArea" style="margin-top:12px"></div>
+  </div>
+  <div class="card">
+    <h2>期限の設定（この店舗）</h2>
+    <label class="f">期限切迫とみなす期間（か月以内）</label>
+    <input class="t" id="inNear" inputmode="numeric" placeholder="6">
+    <div class="feat-send"><label class="f">本部の送り先メールアドレス</label>
+    <input class="t" id="inMail" type="email" autocapitalize="off" autocorrect="off" placeholder="まだ決まっていなければ空のまま"></div>
+    <div class="btns" style="margin-top:10px"><button class="btn" id="btnSetSave">保存</button></div>
+    <div id="reopenBox" class="hide" style="margin-top:12px">
+      <p class="sub">この棚卸は確定済みです。数え直す必要があるときだけ、確定を取り消してください。</p>
+      <button class="btn gray wide" id="btnReopen">確定を取り消す</button>
+    </div>
+  </div>
+  <div class="card feat-keika">
+    <h2>経過措置の期限（全店共通）</h2>
+    <p class="sub" style="margin-top:0">厚生労働省の「薬価基準収載品目リスト」のExcelファイル（内用薬・注射薬・外用薬など）を選ぶと、「経過措置による使用期限」を取り込みます。複数のファイルを一度に選べます。薬価改定のたびに入れ直してください。</p>
+    <div id="keikaInfo" class="sub"></div>
+    <button class="btn wide line" id="btnKeika" style="margin-top:8px">Excelファイルを選ぶ</button>
+    <input type="file" id="fileKeika" accept=".xlsx,.xls,.csv" multiple class="hide">
+  </div>
+  <div class="card">
+    <h2>その他</h2>
+    <label class="f">担当者名</label>
+    <input class="t" id="inStaff2">
+    <div class="btns" style="margin-top:10px">
+      <button class="btn gray" id="btnStaffSave">担当者名を保存</button>
+      <button class="btn gray" id="btnLogout">ログアウト</button>
+    </div>
+    <p class="sub" id="apiInfo"></p>
+  </div>
+</section>
+</main>
+
+<nav>
+  <button data-v="v-scan"><b>▦</b>スキャン</button>
+  <button data-v="v-receipt"><b>🧾</b>レシート</button>
+  <button data-v="v-list"><b>☰</b>一覧</button>
+  <button data-v="v-report"><b>±</b>差異表</button>
+  <button data-v="v-setting"><b>⚙</b>設定</button>
+</nav>
+
+<!-- 品目シート -->
+<div class="sheet" id="itemSheet"><div class="in">
+  <div class="sub" id="itShelf"></div>
+  <div id="itAlert"></div>
+  <div class="iname" id="itName"></div>
+  <input class="t hide" id="itOffName" placeholder="品名（リストにない薬）">
+  <div class="sub" id="itInfo"></div>
+  <div id="itRows" style="margin-top:10px"></div>
+  <div class="qrow">
+    <span class="lb">有効期限</span>
+    <input class="t" type="date" id="itExp" style="flex:1">
+  </div>
+  <div class="total">合計 <b id="itTotal">0</b> <span id="itUnit"></span></div>
+  <div class="btns" style="margin-top:12px">
+    <button class="btn gray" id="itCancel">やめる</button>
+    <button class="btn" id="itOk">登録</button>
+  </div>
+</div></div>
+
+<!-- 検索シート -->
+<div class="sheet" id="searchSheet"><div class="in">
+  <div id="srMsg" class="sub"></div>
+  <input class="t" id="srInput" placeholder="品名の一部（ひらがなでも可）" autocomplete="off">
+  <ul class="list res" id="srList"></ul>
+  <div class="btns" style="margin-top:10px">
+    <button class="btn line" id="srOff">リストにない薬として登録</button>
+    <button class="btn gray" id="srCancel">閉じる</button>
+  </div>
+</div></div>
+
+<div id="toast"></div>
+<div id="busy"><div class="spin"></div><div id="busyTxt">処理中…</div></div>
+
+<script src="https://cdnjs.cloudflare.com/ajax/libs/qrcodejs/1.0.0/qrcode.min.js"></script>
+
+<script>
+
+// ===== 文字の正規化・照合・読み取り結果の解析 =====
+function normName(s) {
+  return String(s || '').normalize('NFKC')
+    .replace(/µ/g, 'μ')
+    .replace(/[ぁ-ゖ]/g, c => String.fromCharCode(c.charCodeAt(0) + 0x60)) // ひらがな→カタカナ
+    .replace(/[‐‑‒–—―−ｰ一]/g, 'ー')
+    .replace(/[二口力工夕]/g, c => ({ '二': 'ニ', '口': 'ロ', '力': 'カ', '工': 'エ', '夕': 'タ' }[c])) // OCRで間違えやすい字をそろえる
+    .replace(/[\s「」『』\[\]()（）【】〔〕<>＜＞"'・,、。]/g, '')
+    .toLowerCase();
+}
+function stripToken(s) {
+  return String(s || '').normalize('NFKC').replace(/^\s*[\[［(（【〔{][^\]］)）】〕}]{1,3}[\]］)）】〕}]\s*/, '').trim();
+}
+function bigrams(s) {
+  const b = new Set();
+  for (let i = 0; i < s.length - 1; i++) b.add(s.substr(i, 2));
+  if (s.length === 1) b.add(s);
+  return b;
+}
+function dice(a, b) {
+  if (!a.size || !b.size) return 0;
+  let n = 0; a.forEach(x => { if (b.has(x)) n++; });
+  return 2 * n / (a.size + b.size);
+}
+const pad2 = n => ('0' + n).slice(-2);
+// JANコードをそろえる（空白を除き、12桁は先頭に0を付けて13桁に）
+function normJan(v) {
+  const d = String(v || '').replace(/\D/g, '');
+  return d.length === 12 ? '0' + d : d;
+}
+// 需要タイプ名から、1シート・1本・1包あたりの量を取り出す（例「PTP/10mg1錠/10錠」→ シート 10錠）
+function parsePack(type, unit) {
+  const seg = String(type || '').normalize('NFKC').split('/').map(s => s.trim());
+  const kind = seg[0];
+  if (/^(バラ|調剤用)$/.test(kind)) return null;
+  const label = /^(PTP|SP)$/.test(kind) ? 'シート' : kind === '分包' ? '包' : /^包装/.test(kind) ? '本' : '個';
+  const u = String(unit || '').normalize('NFKC');
+  for (let i = seg.length - 1; i >= 1; i--) {
+    const m = seg[i].match(/^(\d+(?:\.\d+)?)\s*(\S+)$/);
+    if (m && m[2] === u) {
+      const amount = Number(m[1]);
+      if (!(amount > 0) || amount === 1 && label === '個') return null;
+      return { label: label === '本' && u === 'g' ? '本' : label, amount, unit: u, type: String(type) };
+    }
+  }
+  return null;
+}
+// master: [[YJ, 品名, 需要タイプ, 単位, 置き場, 在庫数, 単位薬価, JAN, 経過措置期限], ...]
+function buildIndex(master, keika) {
+  const byYJ = {}, nameIdx = {}, jan13 = {}, core12 = {}, list = [];
+  master.forEach(r => {
+    const yj = r[0];
+    let it = byYJ[yj];
+    if (!it) {
+      it = byYJ[yj] = { yj, name: r[1], unit: r[3], types: [], packs: [], places: [], stock: 0, price: Number(r[6]) || 0, keika: '' };
+      const n = normName(r[1]);
+      list.push({ yj, n, bg: bigrams(n) });
+    }
+    if (r[2] && it.types.indexOf(r[2]) < 0) {
+      it.types.push(r[2]);
+      const p = parsePack(r[2], r[3]);
+      if (p && !it.packs.some(x => x.label === p.label && x.amount === p.amount)) it.packs.push(p);
+    }
+    if (r[4] && !/^(入庫歴なし)?$/.test(r[4]) && it.places.indexOf(r[4]) < 0) it.places.push(r[4]);
+    it.stock = Math.round((it.stock + (Number(r[5]) || 0)) * 1000) / 1000;
+    if (r[8]) it.keika = r[8];
+    const n = normName(r[1]);
+    if (!nameIdx[n]) nameIdx[n] = yj;
+    const jan = normJan(r[7]);
+    if (jan.length === 13) { jan13[jan] = jan13[jan] || yj; core12[jan.slice(0, 12)] = core12[jan.slice(0, 12)] || yj; }
+  });
+  if (keika) Object.keys(byYJ).forEach(yj => { if (!byYJ[yj].keika && keika[yj]) byYJ[yj].keika = keika[yj]; });
+  return { byYJ, nameIdx, jan13, core12, list };
+}
+// GS1の日付（YYMMDD、日が00なら月末）→ yyyy-mm-dd
+function gs1Date(v) {
+  if (!/^\d{6}$/.test(v || '')) return '';
+  const y = 2000 + Number(v.slice(0, 2)), m = Number(v.slice(2, 4));
+  let d = Number(v.slice(4, 6));
+  if (m < 1 || m > 12) return '';
+  if (!d) d = new Date(y, m, 0).getDate();
+  return y + '-' + pad2(m) + '-' + pad2(d);
+}
+// GS1（医療用医薬品のバーコード）を読む：(01)商品コード (17)有効期限 (10)ロット
+function parseGS1(text) {
+  let s = String(text || '').replace(/^\][A-Za-z]\d/, '');
+  const ai = {};
+  if (/\(\d{2,4}\)/.test(s)) {
+    const re = /\((\d{2,4})\)([^(]*)/g; let m;
+    while ((m = re.exec(s))) ai[m[1]] = m[2].replace(/\x1d/g, '').trim();
+  } else {
+    s = s.replace(/[ \r\n\t]/g, '');
+    const fixed = { '00': 18, '01': 14, '02': 14, '11': 6, '13': 6, '15': 6, '17': 6, '20': 2 };
+    let i = 0;
+    while (i < s.length) {
+      if (s[i] === '\x1d') { i++; continue; }
+      const k = s.substr(i, 2);
+      if (fixed[k]) { ai[k] = s.substr(i + 2, fixed[k]); i += 2 + fixed[k]; continue; }
+      if (k === '10' || k === '21' || k === '30' || k === '37') {
+        let j = s.indexOf('\x1d', i + 2); if (j < 0) j = s.length;
+        ai[k] = s.slice(i + 2, j); i = j; continue;
+      }
+      break;
+    }
+  }
+  if (!/^\d{14}$/.test(ai['01'] || '')) return null;
+  return { gtin: ai['01'], exp: gs1Date(ai['17']), lot: ai['10'] || '' };
+}
+// バーコードの読み取り文字を種類ごとに分ける
+function parseCode(text) {
+  const t = String(text || '').trim();
+  if (/^棚番[:：]/.test(t)) return { kind: 'shelf', value: t.replace(/^棚番[:：]\s*/, '') };
+  const r = t.replace(/\*/g, '');
+  if (/^R\d{9}$/i.test(r)) return { kind: 'receipt', value: r.toUpperCase() };
+  const d = t.replace(/^\][A-Za-z]\d/, '');
+  if (/^\(?01\)?\d{14}/.test(d.replace(/\s/g, ''))) {
+    const g = parseGS1(d);
+    if (g) return { kind: 'gtin', value: g.gtin, exp: g.exp, lot: g.lot };
+  }
+  const n = d.replace(/[()\s\x1d]/g, '');
+  if (/^\d{14}$/.test(n)) return { kind: 'gtin', value: n, exp: '', lot: '' };
+  if (/^\d{13}$/.test(n) || /^\d{8}$/.test(n)) return { kind: 'jan', value: n };
+  if (/^\d{12}$/.test(n)) return { kind: 'jan', value: '0' + n };
+  return { kind: 'other', value: t };
+}
+// 読み取ったコード → YJコード
+function lookupCode(p, idx, learned) {
+  const v = p.value;
+  if (learned && learned[v]) return learned[v];
+  if (p.kind === 'jan') {
+    if (idx.jan13[v]) return idx.jan13[v];
+    if (v.length === 13 && idx.core12[v.slice(0, 12)]) return idx.core12[v.slice(0, 12)];
+  }
+  if (p.kind === 'gtin') {
+    if (v[0] === '0' && idx.jan13[v.slice(1)]) return idx.jan13[v.slice(1)];
+    if (idx.core12[v.slice(1, 13)]) return idx.core12[v.slice(1, 13)];
+  }
+  return '';
+}
+// 経過措置の期限の書き方（R9.3.31まで・令和9年3月31日・2027/3/31・Excelの日付）→ yyyy-mm-dd
+function parseKeikaDate(v) {
+  if (v == null || v === '') return '';
+  if (v instanceof Date && !isNaN(v)) return v.getFullYear() + '-' + pad2(v.getMonth() + 1) + '-' + pad2(v.getDate());
+  if (typeof v === 'number' && v > 30000 && v < 80000) { const d = new Date(Math.round((v - 25569) * 86400000)); return d.getUTCFullYear() + '-' + pad2(d.getUTCMonth() + 1) + '-' + pad2(d.getUTCDate()); }
+  const s = String(v).normalize('NFKC').replace(/\s/g, '');
+  let m = s.match(/(?:R|令和)(\d{1,2}|元)[.年/](\d{1,2})[.月/](\d{1,2})/);
+  if (m) return (2018 + (m[1] === '元' ? 1 : Number(m[1]))) + '-' + pad2(m[2]) + '-' + pad2(m[3]);
+  m = s.match(/(20\d{2})[./年-](\d{1,2})[./月-](\d{1,2})/);
+  if (m) return m[1] + '-' + pad2(m[2]) + '-' + pad2(m[3]);
+  return '';
+}
+
+// 品名 → YJコード（完全一致・学習済み・似ている候補）
+function matchName(raw, idx, learned) {
+  const n = normName(stripToken(raw));
+  if (!n) return { n, yj: '', how: 'none', cands: [] };
+  if (learned && learned[n] && idx.byYJ[learned[n]]) return { n, yj: learned[n], how: 'learned', cands: [] };
+  if (idx.nameIdx[n]) return { n, yj: idx.nameIdx[n], how: 'exact', cands: [] };
+  const bg = bigrams(n);
+  const sc = idx.list.map(x => ({ yj: x.yj, s: dice(bg, x.bg) })).sort((a, b) => b.s - a.s).slice(0, 5);
+  const top = sc[0], second = sc[1] || { s: 0 };
+  if (top && top.s >= 0.8 && top.s - second.s >= 0.05) return { n, yj: top.yj, how: 'fuzzy', score: top.s, cands: sc };
+  return { n, yj: '', how: 'none', cands: sc };
+}
+// Cコレクト2のレシートの文字 → 品目と数量
+function parseReceipt(text) {
+  const lines = String(text || '').normalize('NFKC').split(/\r?\n/).map(s => s.replace(/\s+/g, ' ').trim()).filter(Boolean);
+  const out = { receiptNo: '', date: '', items: [], totals: { tab: null, cap: null } };
+  const all = lines.join('\n');
+  let m = all.replace(/\s/g, '').match(/R\d{9}/i);
+  if (m) out.receiptNo = m[0].toUpperCase();
+  m = all.match(/(20\d{2}\/\d{1,2}\/\d{1,2})\s*(\d{1,2}:\d{2})?/);
+  if (m) out.date = m[1] + (m[2] ? ' ' + m[2] : '');
+  const qtyRe = /^(\d+(?:\.\d+)?)\s*(\S)?$/;
+  const tokenRe = /^[\[［(（【〔{][^\]］)）】〕}]{1,3}[\]］)）】〕}]/;
+  const drugLike = /(錠|カプセル|カフ.?セル|散|顆粒|細粒|シロップ|液|軟膏|クリーム|ゲル|テープ|パップ|mg|μg|g|ml|mL|%)/;
+  let cur = null, inBody = false, inTotal = false;
+  const orphans = []; // どの品名にも付かなかった数量
+  const push = () => { if (cur) { cur.name = cur.name.trim(); out.items.push(cur); } cur = null; };
+  for (const ln of lines) {
+    const flat = ln.replace(/\s/g, '');
+    if (/^合計/.test(flat) || /^\d+(\.\d+)?(錠|カプセル|カフ)/.test(flat)) { push(); inTotal = true; }
+    if (inTotal) {
+      let t = ln.match(/(?:^|\s)(\d+(?:\.\d+)?)\s*錠/); if (t && out.totals.tab == null) out.totals.tab = Number(t[1]);
+      t = ln.match(/(?:^|\s)(\d+(?:\.\d+)?)\s*カ/); if (t && out.totals.cap == null) out.totals.cap = Number(t[1]);
+      continue;
+    }
+    if (/^ID[:：]?/i.test(flat) || /薬品名/.test(flat) || /秤量値/.test(flat)) { inBody = true; continue; }
+    if (/^[-ー_=]{5,}$/.test(flat)) continue;
+    const q = flat.match(qtyRe);
+    if (q) {
+      // 前の品名にまだ数量が無いとき＝品名が先にまとめて並んでいる
+      const stacked = out.items.some(x => x.qty == null);
+      if (cur && cur.qty == null && !stacked) { cur.qty = Number(q[1]); cur.ho = !!q[2]; push(); }
+      else { push(); orphans.push({ qty: Number(q[1]), ho: !!q[2] }); }
+      continue;
+    }
+    // 名前と数量が同じ行にくっついた場合
+    const tail = ln.match(/^(.*[^\d.\s])\s+(\d+(?:\.\d+)?)\s*(補)?$/);
+    const startsToken = tokenRe.test(ln);
+    const looksDrug = drugLike.test(ln);
+    if (startsToken || (!cur && (inBody || looksDrug) && looksDrug)) {
+      push();
+      cur = { raw: '', name: '', qty: null, ho: false };
+    }
+    if (!cur) continue;
+    let body = ln, qv = null, ho = false;
+    if (tail && looksDrug) { body = tail[1]; qv = Number(tail[2]); ho = !!tail[3]; }
+    cur.raw += (cur.raw ? ' ' : '') + ln;
+    cur.name += stripToken(body).replace(/\s+/g, '');
+    if (qv != null) { cur.qty = qv; cur.ho = ho; push(); }
+  }
+  push();
+  // 品名だけが先に並び、数量が後でまとめて出た場合は、上から順に組み合わせる
+  const noQty = out.items.filter(x => x.qty == null);
+  if (noQty.length && orphans.length) {
+    const tail = orphans.slice(-noQty.length);
+    if (tail.length === noQty.length) noQty.forEach((x, i) => { x.qty = tail[i].qty; x.ho = tail[i].ho; });
+  }
+  return out;
+}
+
+/*REPORT-START*/
+// ===== 差異表の計算（画面とメールで共通） =====
+// master: [[YJ, 品名, 需要タイプ, 単位, 置き場, 在庫数, 単位薬価, JAN, 経過措置期限(CSV)], ...]
+// counts: [{yj, name, qty, shelf, exp, lot, code, staff, method, off}, ...]
+function computeReport(master, counts, opt) {
+  opt = opt || {};
+  var today = opt.today, near = addMonths_(today, opt.nearMonths == null ? 6 : opt.nearMonths);
+  var keika = opt.keika || {};
+  var items = {}, order = [];
+  master.forEach(function (r) {
+    var yj = r[0];
+    var it = items[yj];
+    if (!it) { it = items[yj] = { yj: yj, name: r[1], unit: r[3], places: [], theory: 0, price: Number(r[6]) || 0, keika: '' }; order.push(yj); }
+    if (r[4] && !/^(入庫歴なし)?$/.test(r[4]) && it.places.indexOf(r[4]) < 0) it.places.push(r[4]);
+    it.theory = round3_(it.theory + (Number(r[5]) || 0));
+    if (r[8]) it.keika = r[8];
+  });
+  order.forEach(function (yj) { if (!items[yj].keika && keika[yj]) items[yj].keika = keika[yj]; });
+  var sums = {}, expd = {}, ret = {}, off = {}, wrong = {}, exp = {};
+  var special = function (s) { return /期限切れ|返品予定|予製/.test(s || ''); };
+  var packs = opt.packs || {}, pend = {};
+  counts.forEach(function (c) {
+    var q = Number(c.qty) || 0;
+    var it = c.yj ? items[c.yj] : null;
+    // 箱の量がわからないまま「箱×N」で送った分は、あとで覚えた箱の量（全店共通）で計算する
+    if (Number(c.boxes) > 0 && !(Number(c.pack) > 0)) {
+      var sz = Number(packs[c.code]) || 0;
+      if (sz) q = round3_(Number(c.boxes) * sz + (Number(c.loose) || 0));
+      else {
+        var pk = (c.code || '') + '|' + (c.yj || c.name);
+        var pe = pend[pk] || (pend[pk] = { yj: c.yj || '', name: it ? it.name : (c.name || ''), code: c.code || '', shelf: c.shelf || '', boxes: 0 });
+        pe.boxes += Number(c.boxes);
+        if (c.shelf && pe.shelf.split('、').indexOf(c.shelf) < 0) pe.shelf += '、' + c.shelf;
+      }
+    }
+    if (!it) {
+      var k = (c.code || '') + '|' + (c.name || '') + '|' + (c.shelf || '');
+      var o = off[k] || (off[k] = { name: c.name || '', code: c.code || '', shelf: c.shelf || '', qty: 0, staff: [] });
+      o.qty = round3_(o.qty + q);
+      if (c.staff && o.staff.indexOf(c.staff) < 0) o.staff.push(c.staff);
+    } else {
+      sums[c.yj] = round3_((sums[c.yj] || 0) + q);
+      if (/期限切れ/.test(c.shelf || '')) expd[c.yj] = round3_((expd[c.yj] || 0) + q);
+      if (/返品予定/.test(c.shelf || '')) ret[c.yj] = round3_((ret[c.yj] || 0) + q);
+      if (c.shelf && !special(c.shelf) && it.places.length && it.places.indexOf(c.shelf) < 0) {
+        var wk = c.yj + '|' + c.shelf;
+        var w = wrong[wk] || (wrong[wk] = { yj: c.yj, name: it.name, unit: it.unit, shelf: c.shelf, places: it.places.join('、'), qty: 0 });
+        w.qty = round3_(w.qty + q);
+      }
+    }
+    if (c.exp && today) {
+      var st = c.exp < today ? '期限切れ' : (c.exp <= near ? '期限切迫' : '');
+      if (st) {
+        var ek = (c.yj || c.name) + '|' + c.exp + '|' + (c.lot || '') + '|' + (c.shelf || '');
+        var e = exp[ek] || (exp[ek] = { yj: c.yj || '', name: it ? it.name : (c.name || ''), unit: it ? it.unit : '', exp: c.exp, lot: c.lot || '', shelf: c.shelf || '', status: st, qty: 0 });
+        e.qty = round3_(e.qty + q);
+      }
+    }
+  });
+  var list = order.map(function (yj) {
+    var it = items[yj], n = sums[yj] || 0, diff = round3_(n - it.theory);
+    return { yj: yj, name: it.name, unit: it.unit, place: it.places.join('、'), theory: it.theory, count: n, n: n ? 1 : 0,
+      expired: expd[yj] || 0, ret: ret[yj] || 0, diff: diff, price: it.price, amount: Math.round(diff * it.price * 100) / 100, keika: it.keika };
+  });
+  var keikaList = [];
+  if (today) list.forEach(function (x) {
+    if (!x.keika) return;
+    var s = x.keika < today ? '経過措置切れ' : (x.keika <= near ? '経過措置まもなく' : '');
+    if (s && (x.count || x.theory)) keikaList.push({ yj: x.yj, name: x.name, unit: x.unit, keika: x.keika, status: s, theory: x.theory, count: x.count });
+  });
+  var plus = 0, minus = 0, expAmt = 0, counted = 0;
+  list.forEach(function (x) { if (x.amount > 0) plus += x.amount; else minus += x.amount; expAmt += x.expired * x.price; if (x.count) counted++; });
+  var byExp = function (a, b) { return a.exp < b.exp ? -1 : a.exp > b.exp ? 1 : 0; };
+  return {
+    list: list,
+    offList: Object.keys(off).map(function (k) { var o = off[k]; o.staff = o.staff.join('、'); return o; }),
+    wrongShelf: Object.keys(wrong).map(function (k) { return wrong[k]; }),
+    expiry: Object.keys(exp).map(function (k) { return exp[k]; }).sort(byExp),
+    keikaList: keikaList.sort(function (a, b) { return a.keika < b.keika ? -1 : 1; }),
+    boxPending: Object.keys(pend).map(function (k) { return pend[k]; }),
+    summary: { items: list.length, counted: counted, plus: plus, minus: minus, amount: plus + minus, expiredAmount: expAmt }
+  };
+}
+function round3_(n) { return Math.round(n * 1000) / 1000; }
+function addMonths_(ymd, m) {
+  if (!ymd) return '';
+  var p = ymd.split('-').map(Number);
+  var y = p[0], mo = p[1] - 1 + Number(m), d = p[2];
+  y += Math.floor(mo / 12); mo = ((mo % 12) + 12) % 12;
+  var last = new Date(y, mo + 1, 0).getDate();
+  var dd = Math.min(d, last);
+  return y + '-' + ('0' + (mo + 1)).slice(-2) + '-' + ('0' + dd).slice(-2);
+}
+// 差異表CSV（区分ごとにまとめて1つのファイル）
+function reportCsv(rep) {
+  var out = [['区分', 'YJコード', '医薬品名', '単位', '置き場', '理論在庫', '実数', 'うち期限切れ', 'うち返品予定', '差異', '単位薬価', '差異金額', '経過措置期限', '数えた棚番', '有効期限', 'ロット', 'コード', 'メモ']];
+  rep.list.forEach(function (x) {
+    out.push(['差異表', x.yj, x.name, x.unit, x.place, x.theory, x.count, x.expired, x.ret, x.diff, x.price, x.amount, x.keika || '', '', '', '', '', '']);
+  });
+  rep.offList.forEach(function (x) {
+    out.push(['リストにない品目', '', x.name, '', '', '', x.qty, '', '', '', '', '', '', x.shelf, '', '', x.code, x.staff]);
+  });
+  rep.wrongShelf.forEach(function (x) {
+    out.push(['棚番が置き場と違う', x.yj, x.name, x.unit, x.places, '', x.qty, '', '', '', '', '', '', x.shelf, '', '', '', '']);
+  });
+  rep.expiry.forEach(function (x) {
+    out.push([x.status, x.yj, x.name, x.unit, '', '', x.qty, '', '', '', '', '', '', x.shelf, x.exp, x.lot, '', '']);
+  });
+  rep.keikaList.forEach(function (x) {
+    out.push([x.status, x.yj, x.name, x.unit, '', x.theory, x.count, '', '', '', '', '', x.keika, '', '', '', '', '']);
+  });
+  (rep.boxPending || []).forEach(function (x) {
+    out.push(['箱の量が未確定', x.yj, x.name, '', '', '', '', '', '', '', '', '', '', x.shelf, '', '', x.code, x.boxes + '箱']);
+  });
+  return out;
+}
+/*REPORT-END*/
+// ===== 画面の動き =====
+const $ = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+function ls(k, v) {
+  try {
+    if (v === undefined) return localStorage.getItem('tana2_' + k) || '';
+    if (v === null) localStorage.removeItem('tana2_' + k); else localStorage.setItem('tana2_' + k, v);
+  } catch (e) { return ''; }
+}
+// 新しいGASのウェブアプリURL（デプロイ後に入れる。URLに ?api=… を付けて開いても設定できます）
+const DEFAULT_API = '';
+const S = {
+  api: ls('api') || DEFAULT_API, store: ls('store'), pin: ls('pin'), staff: ls('staff'), shelf: '',
+  queue: JSON.parse(ls('queue') || '[]'), master: [], idx: null, codes: {}, names: {}, packs: {}, keika: {}, shelves: [],
+  session: '', date: '', started: '', state: '', confirmed: '', nearMonths: 6, mail: ''
+};
+const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = n => (Math.round(Number(n) * 1000) / 1000).toLocaleString('ja-JP');
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const todayStr = () => { const d = new Date(); return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate()); };
+const locked = () => S.state === '確定';
+
+function toast(msg, ms) {
+  const t = $('#toast'); t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toast._t); toast._t = setTimeout(() => t.style.display = 'none', ms || 2200);
+}
+function busy(on, txt) { $('#busy').classList.toggle('on', !!on); $('#busyTxt').textContent = txt || '処理中…'; }
+let audioCtx = null;
+function beep(ok) {
+  try {
+    if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+    const o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    o.frequency.value = ok === false ? 300 : 1200; g.gain.value = 0.08;
+    o.connect(g); g.connect(audioCtx.destination); o.start(); o.stop(audioCtx.currentTime + 0.09);
+  } catch (e) {}
+}
+
+/* ---------- ログイン（本番で会社のメール・パスワードに変えるときは、ここだけ差し替える） ---------- */
+const NEW_STORE = '__new__';
+const Auth = {
+  // 毎回の送信に付ける本人確認の情報（店舗・PIN・棚卸実施日）
+  fields() { return { store: S.store, pin: S.pin, date: S.date }; },
+  // 開始画面の入力 → 確認。成功したら true
+  async login() {
+    const sel = $('#selStore').value;
+    const store = (sel === NEW_STORE || !sel ? $('#inStore').value : sel).trim(), pin = $('#inPin').value.trim();
+    if (!store) { toast('店舗を選んでください'); return false; }
+    if (!pin) { toast('PINを入れてください'); return false; }
+    S.store = store; S.pin = pin;
+    const r = await api('login');
+    if (r.needCreate) {
+      busy(false);
+      if (!confirm('「' + store + '」は未登録です。新しい店舗として登録しますか？\nPIN：' + pin)) return false;
+      busy(true, '登録しています…');
+      await api('createStore');
+    }
+    ls('store', store); ls('pin', pin);
+    return true;
+  },
+  logout() { ls('pin', null); S.pin = ''; },
+  saved() { return !!(S.store && S.pin); }
+};
+
+async function api(action, data) {
+  if (S.api === 'try') return tryApi(action, data || {});
+  if (!S.api) throw new Error('APIのURLが設定されていません');
+  let res;
+  try { res = await fetch(S.api, { method: 'POST', body: JSON.stringify(Object.assign({ action }, Auth.fields(), data || {})) }); }
+  catch (e) { throw new Error('通信できませんでした。電波を確認してください'); }
+  let j;
+  try { j = await res.json(); } catch (e) { throw new Error('APIから正しい返事がありません。URLとデプロイの設定を確認してください'); }
+  if (!j.ok) { const er = new Error(j.error || 'エラー'); er.data = j; throw er; }
+  return j;
+}
+
+/* ---------- 画面切り替え ---------- */
+function show(v) {
+  $$('main>section').forEach(s => s.classList.toggle('on', s.id === v));
+  $$('nav button').forEach(b => b.classList.toggle('on', b.dataset.v === v));
+  $('nav').classList.toggle('hide', v === 'v-login');
+  if (v === 'v-scan') { if (S.master.length && !scanning) startCam(); }
+  else stopCam();
+  if (v === 'v-list') loadList();
+  if (v === 'v-shelf') renderShelfBtns();
+  window.scrollTo(0, 0);
+}
+$$('nav button').forEach(b => b.onclick = () => { if (!S.store || !S.idx) return show('v-login'); show(b.dataset.v); });
+
+// 開始画面：店舗の一覧をスプレッドシートから読む
+async function loadStores() {
+  const sel = $('#selStore');
+  let list = [];
+  if (S.api && S.api !== 'try') {
+    try {
+      const res = await fetch(S.api, { method: 'POST', body: JSON.stringify({ action: 'stores' }) });
+      const j = await res.json();
+      if (j.ok) list = j.stores || [];
+    } catch (e) {}
+  }
+  sel.innerHTML = (list.length ? '<option value="">店舗を選んでください</option>' : '') +
+    list.map(s => '<option' + (s === S.store ? ' selected' : '') + '>' + esc(s) + '</option>').join('') +
+    '<option value="' + NEW_STORE + '">＋ 新しい店舗を登録する</option>';
+  if (!list.length) sel.value = NEW_STORE;
+  $('#inStore').classList.toggle('hide', sel.value !== NEW_STORE);
+}
+$('#selStore').onchange = () => { $('#inStore').classList.toggle('hide', $('#selStore').value !== NEW_STORE); if ($('#selStore').value === NEW_STORE) $('#inStore').focus(); };
+function initLogin() {
+  const qsApi = new URLSearchParams(location.search).get('api');
+  if (qsApi && /^https:\/\/script\.google\.com\//.test(qsApi)) { S.api = qsApi; ls('api', qsApi); }
+  if (S.api === 'try') S.api = ls('api') || DEFAULT_API;
+  $('#inApi').value = S.api; $('#inPin').value = S.pin;
+  $('#inStartDate').value = todayStr();
+  $('#apiBox').classList.toggle('hide', !!S.api);
+  loadStores();
+}
+$('#lnkApi').onclick = e => { e.preventDefault(); $('#apiBox').classList.remove('hide'); $('#inApi').focus(); };
+$('#btnApiOk').onclick = () => { const u = $('#inApi').value.trim(); if (!u) return toast('APIのURLを入れてください'); S.api = u; ls('api', u); loadStores(); toast('店舗を読み込みました'); };
+$('#btnLogin').onclick = async () => {
+  const apiUrl = $('#inApi').value.trim() || S.api || DEFAULT_API;
+  if (!apiUrl || apiUrl === 'try') { $('#apiBox').classList.remove('hide'); return toast('APIのURLを入れてください'); }
+  const d = $('#inStartDate').value;
+  if (!d) return toast('棚卸実施日を選んでください');
+  S.api = apiUrl; S.date = d; S.queue = JSON.parse(ls('queue') || '[]');
+  busy(true, '確認しています…');
+  try {
+    if (!(await Auth.login())) { busy(false); return; }
+    ls('api', apiUrl);
+    await loadMaster();
+    busy(false);
+    if (!S.master.length) { toast('この棚卸実施日の在庫一覧CSVを取り込んでください', 3500); return show('v-setting'); }
+    show('v-shelf');
+  } catch (e) { busy(false); alert(e.message); }
+};
+async function loadMaster() {
+  const r = await api('getMaster');
+  S.master = r.master; S.codes = r.codes || {}; S.names = r.names || {}; S.packs = r.packs || {}; S.keika = r.keika || {};
+  S.shelves = r.shelves || []; S.session = r.session; S.started = r.started; S.state = r.state; S.confirmed = r.confirmed;
+  if (r.date) S.date = r.date;
+  S.nearMonths = r.nearMonths == null ? 6 : r.nearMonths; S.mail = r.mail || '';
+  S.idx = buildIndex(S.master, S.keika);
+  renderHeader(); renderSetting();
+  $('#noMasterMsg').style.display = S.master.length ? 'none' : 'block';
+  flushQueue();
+}
+function renderHeader() {
+  $('#hdrTitle').textContent = S.store ? S.store + (S.api === 'try' ? '（お試し・記録しません）' : '') : '医薬品棚卸し';
+  $('#hdrSess').textContent = S.date && S.store ? '棚卸実施日 ' + S.date + (locked() ? '　確定済み' : '') : '';
+  $('#lockBar').classList.toggle('hide', !locked());
+  $('#shelfSel').classList.add('hide');
+  $('#curShelf').textContent = S.shelf || 'なし';
+  renderQueue();
+}
+// 棚番を選ぶ画面
+function renderShelfBtns() {
+  const list = S.shelves.slice();
+  if (S.shelf && list.indexOf(S.shelf) < 0) list.push(S.shelf);
+  $('#shelfBtns').innerHTML = list.map(s => '<button class="btn ' + (s === S.shelf ? '' : 'line') + '" data-shelf="' + esc(s) + '">' + esc(s) + '</button>').join('') || '<p class="sub">棚番がまだありません。下に入れてください。</p>';
+  $$('#shelfBtns [data-shelf]').forEach(b => b.onclick = () => { setShelf(b.dataset.shelf, false); show('v-scan'); });
+}
+$('#btnShelfNew').onclick = () => { const v = $('#inShelfNew').value.trim(); if (!v) return toast('棚番を入れてください'); $('#inShelfNew').value = ''; setShelf(v, false); show('v-scan'); };
+$('#btnShelfChg').onclick = () => show('v-shelf');
+function setShelf(v, notify) {
+  S.shelf = v; ls('shelf', v); renderHeader();
+  if (notify) toast('棚番を「' + v + '」に切り替えました');
+}
+
+/* ---------- 送信待ち（電波が悪いとき用） ---------- */
+function saveQueue() { if (S.api !== 'try') ls('queue', JSON.stringify(S.queue)); renderQueue(); }
+function renderQueue() {
+  const n = S.queue.length;
+  $('#queueBar').style.display = n ? 'block' : 'none';
+  $('#queueTxt').textContent = '未送信 ' + n + '件';
+}
+let flushing = false;
+async function flushQueue() {
+  if (flushing || !S.queue.length || (!S.pin && S.api !== 'try')) return;
+  flushing = true;
+  try {
+    const batch = S.queue.slice(0, 50);
+    const r = await api('addCounts', { entries: batch });
+    const ids = new Set(batch.map(x => x.id));
+    S.queue = S.queue.filter(x => !ids.has(x.id));
+    saveQueue();
+    batch.forEach(e => addLast(e, r.totals && r.totals[e.yj]));
+    if (S.queue.length) { flushing = false; return flushQueue(); }
+  } catch (e) {
+    toast('送信できませんでした（' + e.message + '）。あとで再送します', 3500);
+  }
+  flushing = false;
+}
+$('#queueRetry').onclick = flushQueue;
+setInterval(flushQueue, 30000);
+const lastItems = [];
+function addLast(e, total) {
+  const unit = e.yj ? (S.idx.byYJ[e.yj] || {}).unit || '' : '';
+  lastItems.unshift({ name: e.name, qty: e.qty, shelf: e.shelf, total, unit, exp: e.exp, off: !e.yj, pend: e.pend, boxes: e.boxes });
+  lastItems.length = Math.min(lastItems.length, 8);
+  $('#lastList').innerHTML = lastItems.map(x => '<li><b>' + esc(x.name) + '</b>' + (x.off ? ' <span class="tag warn">リスト外</span>' : '') + '<br><span class="sub">' + esc(x.shelf || '棚番なし') + '　＋' + (x.pend ? fmt(x.boxes) + '箱（量はあとで）' : fmt(x.qty) + esc(x.unit)) +
+    (x.total != null && !x.pend ? '　→ 合計 ' + fmt(x.total) + esc(x.unit) : '') + (x.exp ? '　期限 ' + esc(x.exp) : '') + '</span></li>').join('');
+}
+
+
+/* ---------- バーコード読み取り（zxing-wasm） ---------- */
+let ZX = null;
+async function loadZX() {
+  if (ZX) return ZX;
+  for (const v of ['2.1.0', '2.0.1']) {
+    try {
+      await new Promise((ok, ng) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/zxing-wasm@' + v + '/dist/iife/reader/index.js'; s.onload = ok; s.onerror = ng; document.head.appendChild(s); });
+      if (window.ZXingWASM && (window.ZXingWASM.readBarcodes || window.ZXingWASM.readBarcodesFromImageData)) { ZX = window.ZXingWASM; return ZX; }
+    } catch (e) {}
+  }
+  const esm = [
+    'https://cdn.jsdelivr.net/npm/zxing-wasm@2/dist/es/reader/index.js',
+    'https://cdn.jsdelivr.net/npm/zxing-wasm@2/reader/+esm'
+  ];
+  for (const u of esm) {
+    try { const m = await import(u); if (m.readBarcodes || m.readBarcodesFromImageData) { ZX = m; return ZX; } } catch (e) {}
+  }
+  const iife = ['https://cdn.jsdelivr.net/npm/zxing-wasm@2/dist/iife/reader/index.js'];
+  for (const u of iife) {
+    try {
+      await new Promise((ok, ng) => { const s = document.createElement('script'); s.src = u; s.onload = ok; s.onerror = ng; document.head.appendChild(s); });
+      if (window.ZXingWASM) { ZX = window.ZXingWASM; return ZX; }
+    } catch (e) {}
+  }
+  throw new Error('バーコード読み取りの部品を読み込めませんでした。電波を確認してください');
+}
+async function decodeImageData(img, extra) {
+  const z = await loadZX();
+  const opt = Object.assign({ tryHarder: true, maxNumberOfSymbols: 4 }, extra || {});
+  const r = z.readBarcodes ? await z.readBarcodes(img, opt) : await z.readBarcodesFromImageData(img, opt);
+  return (r || []).filter(x => x.text && x.isValid !== false);
+}
+// 写真から読む：大きさ・切り取り・白黒の方法を変えて何回か試す
+async function decodePhoto(file) {
+  const z = await loadZX();
+  const ok = r => r && r.length;
+  let r;
+  // ① 元の画像をそのまま（いちばん細かい）
+  if (z.readBarcodes) { try { r = await decodeImageData(file); if (ok(r)) return r; } catch (e) {} }
+  const big = await fileToCanvas(file, 4000);
+  const g = big.getContext('2d');
+  const tries = [
+    () => decodeImageData(g.getImageData(0, 0, big.width, big.height)),
+    () => decodeImageData(g.getImageData(0, 0, big.width, big.height), { binarizer: 'GlobalHistogram' }),
+    () => { const w = Math.round(big.width * 0.6), h = Math.round(big.height * 0.6); return decodeImageData(g.getImageData(Math.round((big.width - w) / 2), Math.round((big.height - h) / 2), w, h)); },
+    () => { const c = scaleCanvas(big, 0.5); return decodeImageData(c.getContext('2d').getImageData(0, 0, c.width, c.height)); },
+    () => { const c = scaleCanvas(big, 0.3); return decodeImageData(c.getContext('2d').getImageData(0, 0, c.width, c.height)); }
+  ];
+  for (const t of tries) { try { r = await t(); if (ok(r)) return r; } catch (e) {} }
+  return [];
+}
+function scaleCanvas(src, k) {
+  const c = document.createElement('canvas');
+  c.width = Math.round(src.width * k); c.height = Math.round(src.height * k);
+  c.getContext('2d').drawImage(src, 0, 0, c.width, c.height);
+  return c;
+}
+let stream = null, scanning = false, paused = false, lastCode = '', lastAt = 0;
+const video = $('#video'), cv = document.createElement('canvas'), ctx = cv.getContext('2d', { willReadFrequently: true });
+async function startCam() {
+  try {
+    beep(true);
+    loadZX().catch(() => {});
+    stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } }, audio: false });
+    video.srcObject = stream; await video.play();
+    $('#camBox').style.display = 'block'; $('#btnCam').textContent = 'カメラを止める';
+    const track = stream.getVideoTracks()[0];
+    const cap = track.getCapabilities ? track.getCapabilities() : {};
+    $('#torchBtn').style.display = cap.torch ? 'block' : 'none';
+    // 前のアプリのテストで3倍ズームがよく読めたので、3倍から始める（前回の倍率を覚える）
+    if (cap.zoom) {
+      const setZoom = async z => {
+        z = Math.min(cap.zoom.max, Math.max(cap.zoom.min, z));
+        try { await track.applyConstraints({ advanced: [{ zoom: z }] }); } catch (e) {}
+        ls('zoom', String(z));
+        $$('#zoomRow button').forEach(b => b.classList.toggle('gray', Number(b.dataset.z) !== z));
+      };
+      $('#zoomRow').classList.remove('hide');
+      $$('#zoomRow button').forEach(b => b.onclick = () => setZoom(Number(b.dataset.z)));
+      setZoom(Number(ls('zoom')) || 3);
+    }
+    try { if (cap.focusMode && cap.focusMode.indexOf('continuous') >= 0) await track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }); } catch (e) {}
+    scanning = true; paused = false; loop();
+  } catch (e) { alert('カメラを起動できませんでした：' + e.message + '\n「写真で読む」を使ってください'); stopCam(); }
+}
+function stopCam() {
+  scanning = false;
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  stream = null; $('#camBox').style.display = 'none'; $('#zoomRow').classList.add('hide'); $('#btnCam').textContent = 'カメラで読む';
+}
+let torchOn = false;
+$('#torchBtn').onclick = async () => {
+  try { torchOn = !torchOn; await stream.getVideoTracks()[0].applyConstraints({ advanced: [{ torch: torchOn }] }); } catch (e) {}
+};
+async function loop() {
+  if (!scanning) return;
+  if (!paused && video.readyState >= 2 && video.videoWidth) {
+    const vw = video.videoWidth, vh = video.videoHeight;
+    // 枠（中央）部分だけを読む
+    const sw = Math.round(vw * 0.84), sh = Math.round(vh * 0.36), sx = Math.round((vw - sw) / 2), sy = Math.round((vh - sh) / 2);
+    const scale = 1;
+    cv.width = Math.round(sw * scale); cv.height = Math.round(sh * scale);
+    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, cv.width, cv.height);
+    try {
+      const r = await decodeImageData(ctx.getImageData(0, 0, cv.width, cv.height), { maxNumberOfSymbols: 1 });
+      if (r.length && scanning && !paused) onCode(r[0].text);
+    } catch (e) { $('#camMsg').textContent = e.message; }
+  }
+  setTimeout(loop, 100);
+}
+$('#btnCam').onclick = () => { if (scanning) stopCam(); else startCam(); };
+$('#btnPhoto').onclick = () => { beep(true); $('#filePhoto').click(); };
+$('#filePhoto').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  busy(true, 'バーコードを探しています…');
+  try {
+    const r = await decodePhoto(f);
+    busy(false);
+    const codes = r.map(x => parseCode(x.text)).filter(p => p.kind === 'gtin' || p.kind === 'jan' || p.kind === 'shelf');
+    if (!codes.length) { beep(false); return alert('バーコードが見つかりませんでした。もう少し近づけて、ピントを合わせて撮ってください'); }
+    onCode(r.find(x => { const k = parseCode(x.text).kind; return k === 'gtin' || k === 'jan' || k === 'shelf'; }).text);
+  } catch (err) { busy(false); alert(err.message); }
+};
+
+/* ---------- 画像の読み込み ---------- */
+function fileToCanvas(file, maxSide) {
+  return new Promise((ok, ng) => {
+    const url = URL.createObjectURL(file), img = new Image();
+    img.onload = () => {
+      const sc = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      URL.revokeObjectURL(url); ok(c);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); ng(new Error('画像を開けませんでした')); };
+    img.src = url;
+  });
+}
+
+/* ---------- スマホの中での文字読み取り（Tesseract.js） ---------- */
+let OCR = null;
+async function getOcr() {
+  if (OCR) return OCR;
+  if (!window.Tesseract) {
+    await new Promise((ok, ng) => { const s = document.createElement('script'); s.src = 'https://cdn.jsdelivr.net/npm/tesseract.js@5/dist/tesseract.min.js'; s.onload = ok; s.onerror = () => ng(new Error('文字読み取りの部品を読み込めませんでした。電波を確認してください')); document.head.appendChild(s); });
+  }
+  OCR = await Tesseract.createWorker('jpn', 1, {
+    logger: m => { if (m.status) $('#busyTxt').textContent = ({ 'loading language traineddata': '読み取り用データを準備中（初回のみ）', 'recognizing text': '文字を読み取り中' }[m.status] || '準備中') + (m.progress ? '… ' + Math.round(m.progress * 100) + '%' : '…'); }
+  });
+  return OCR;
+}
+function toGray(src) {
+  const c = document.createElement('canvas'); c.width = src.width; c.height = src.height;
+  const g = c.getContext('2d'); g.drawImage(src, 0, 0);
+  const d = g.getImageData(0, 0, c.width, c.height), a = d.data;
+  let min = 255, max = 0;
+  for (let i = 0; i < a.length; i += 4) { const v = a[i] * 0.299 + a[i + 1] * 0.587 + a[i + 2] * 0.114; a[i] = v; if (v < min) min = v; if (v > max) max = v; }
+  const k = 255 / Math.max(1, max - min);
+  for (let i = 0; i < a.length; i += 4) { const v = (a[i] - min) * k; a[i] = a[i + 1] = a[i + 2] = v; }
+  g.putImageData(d, 0, 0); return c;
+}
+
+
+function parseCSV(text) {
+  const rows = []; let row = [], f = '', q = false;
+  for (let i = 0; i < text.length; i++) {
+    const c = text[i];
+    if (q) { if (c === '"') { if (text[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += c; }
+    else if (c === '"') q = true;
+    else if (c === ',') { row.push(f); f = ''; }
+    else if (c === '\n') { row.push(f); rows.push(row); row = []; f = ''; }
+    else if (c !== '\r') f += c;
+  }
+  if (f !== '' || row.length) { row.push(f); rows.push(row); }
+  return rows;
+}
+
+function onCode(text) {
+  const p = parseCode(text);
+  const now = Date.now();
+  // 確認パネルを開いている間：同じコードを読み直したら数を1つ足す（写ったままなら足さない）。別のコードは止める
+  if (hitCtx) {
+    const gap = now - lastAt, same = p.value === lastCode;
+    lastCode = p.value; lastAt = now;
+    if (same && gap < 1500) return;
+    if (p.value === hitCtx.code && (hitCtx.plain || (hitCtx.boxCode && !hitCtx.box))) { beep(false); return toast(hitCtx.plain ? '量は数字で入れてください' : '箱の入数を選ぶと、読み直すたびに1箱ずつ足せます'); }
+    if (p.value === hitCtx.code) {
+      beep(true); $('#hitN').value = (Number($('#hitN').value) || 0) + 1; calcHit();
+      $('#hitN').classList.add('flash'); setTimeout(() => $('#hitN').classList.remove('flash'), 400);
+      return toast('同じ' + hitCtx.label + 'をもう1つ読みました（' + $('#hitN').value + hitCtx.label + '）');
+    }
+    beep(false); return toast('先に「送信」か「やめる」を押してください');
+  }
+  // 同じコードが写ったままの間は読み直さない（いったん枠から外すと次を読む）
+  if (p.value === lastCode && now - lastAt < 2500) { lastAt = now; return; }
+  lastCode = p.value; lastAt = now;
+  if (p.kind === 'shelf') { beep(true); return setShelf(p.value, true); }
+  if (p.kind === 'receipt') { beep(false); return toast('レシートは「レシート」画面で読んでください'); }
+  if (p.kind === 'other') { beep(false); $('#camMsg').textContent = '対象外のコード：' + p.value.slice(0, 30); return; }
+  if (locked()) { beep(false); return toast('この棚卸は確定済みです'); }
+  if (!S.shelf) { beep(false); toast('先に棚番を選んでください'); return show('v-shelf'); }
+  beep(true);
+  const yj = lookupCode(p, S.idx, S.codes);
+  if (yj) return showHit(yj, p);
+  paused = true;
+  $('#camMsg').textContent = '在庫一覧にないバーコード：' + p.value;
+  searchCtx = { code: p.value, exp: p.exp || '', lot: p.lot || '' };
+  openSearch('このバーコード（' + p.value + '）は在庫一覧のJANと違うため、初回だけ品目を選んでください。次からはスキャンだけで出ます。在庫一覧にない薬なら、下の「リストにない薬として登録」を押してください。', pick => {
+    S.codes[p.value] = pick;
+    api('learnCode', { code: p.value, yj: pick }).catch(() => {});
+    showHit(pick, p);
+  }, '', companyCands(p.value));
+}
+
+/* ---------- スキャンした品目の確認（読んだ瞬間に品名と、薬価の単位に直した数を出す） ---------- */
+let hitCtx = null;
+// 読んだコードが箱か、シート・本・包か。1つあたりの量（薬価の単位）
+function packFor(p, it) {
+  const code = p.value;
+  const isBox = p.kind === 'jan' || (p.kind === 'gtin' && code[0] !== '0');
+  const learned = S.packs[code];
+  const up = it.packs[0] || null;
+  if (isBox) {
+    const sz = learned; // 箱の大きさ（100錠・500錠など）でコードが違うので、コードごとに覚えた量だけを使う
+    if (sz) return { label: '箱', size: sz, box: true, boxCode: true };
+    // 1箱の量がまだわからない箱：「箱×1」のまま送れる。量は箱の量がわかった時点で差異表が計算する
+    return { label: '箱', size: '', box: true, boxCode: true, unknown: true, up };
+  }
+  if (learned) { const m = it.packs.find(x => x.amount === learned); return { label: m ? m.label : '個', size: learned, box: false }; }
+  if (up) return { label: up.label, size: up.amount, box: false };
+  return { label: '量', size: 1, box: false, plain: true };
+}
+// 箱の入数の候補（箱に書いてある入数をタップで選ぶ。選ばなければ中身の単位のまま数える）
+function boxChoices(up) {
+  if (!up) return [];
+  const m = up.label === 'シート' ? [10, 50, 100] : up.label === '包' ? (up.amount >= 2 ? [42, 84, 189] : [60, 120, 300]) : up.label === '本' ? [5, 10] : [5, 10, 50];
+  return m.map(k => ({ n: k, total: Math.round(k * up.amount * 1000) / 1000 }));
+}
+function renderHitChips(pk, it) {
+  const box = $('#hitChips');
+  if (!pk.unknown) { box.classList.add('hide'); box.innerHTML = ''; return; }
+  const ch = boxChoices(pk.up);
+  box.classList.remove('hide');
+  box.innerHTML = '<div class="sub">この箱の量はまだ登録がありません。このまま送信できます（薬価単位の数量は、箱の量がわかった時点で差異表が計算します）。箱に入数が書いてあれば選んでください。</div>' +
+    '<div class="chips">' + ch.map(c => '<button class="btn sm line" data-t="' + c.total + '" data-n="' + c.n + '">' + c.n + esc(pk.up.label) + '（' + fmt(c.total) + esc(it.unit) + '）</button>').join('') +
+    '<button class="btn sm gray" data-t="">箱の量を入れる</button></div>';
+  box.querySelectorAll('button').forEach(b => b.onclick = () => {
+    hitCtx.box = true; hitCtx.label = '箱'; hitCtx.plain = false;
+    $('#hitLabel').textContent = '箱'; $('#hitN').value = '1';
+    $('.hq').classList.remove('plain');
+    $('#hitSize').value = b.dataset.t || '';
+    box.classList.add('hide');
+    if (!b.dataset.t) { $('#hitSize').classList.add('need'); $('#hitSizeMsg').textContent = '1箱の量（' + it.unit + '）を入れてください。全店で覚えます。'; setTimeout(() => $('#hitSize').focus(), 60); }
+    else $('#hitSizeMsg').textContent = '1箱＝' + b.dataset.n + pk.up.label + '（' + fmt(b.dataset.t) + it.unit + '）で数えます。次からは自動で出ます。';
+    calcHit();
+  });
+}
+function showHit(yj, p) {
+  const it = S.idx.byYJ[yj];
+  if (!it) return;
+  paused = false; // 開いたままカメラは動かし、同じコードの読み直しで数を足せるようにする
+  const pk = packFor(p, it);
+  hitCtx = { yj, it, code: p.value, lot: p.lot || '', box: pk.box, boxCode: !!pk.boxCode, plain: !!pk.plain, label: pk.label };
+  const al = itemAlerts(it, p.exp || '');
+  if (al.some(x => x[0] === 'ng')) beep(false);
+  $('#hitAlert').innerHTML = al.map(x => '<div class="alert ' + x[0] + '">' + esc(x[1]) + '</div>').join('');
+  $('#hitName').textContent = it.name;
+  $('#camMsg').textContent = it.name;
+  const kindTxt = p.kind === 'jan' ? '箱（JANコード）' : p.value[0] === '0' ? 'ヒート・シート・瓶など（調剤包装のGS1）' : p.value[0] === '2' ? '元梱（GS1）' : '箱（販売包装のGS1）';
+  $('#hitInfo').innerHTML = esc((p.exp ? '有効期限 ' + p.exp + '　' : '') + (p.lot ? 'ロット ' + p.lot + '　' : '') + '理論在庫 ' + fmt(it.stock) + it.unit + '　棚番 ' + S.shelf) +
+    '<br><span class="sub">読んだコード：' + esc(kindTxt) + '　' + esc(p.value) + '</span>' +
+    (!pk.box && !p.exp ? '<br><span class="sub">ヒートなどのコードには有効期限が入っていません。期限は箱で読むか、下で手入力できます。</span>' : '');
+  $('#hitLabel').textContent = pk.label;
+  $('#hitN').value = '1';
+  $('#hitSize').value = pk.size;
+  $('#hitUnit1').textContent = it.unit; $('#hitUnit2').textContent = it.unit; $('#hitUnit').textContent = it.unit;
+  $('#hitSize').classList.remove('need');
+  $('.hq').classList.toggle('plain', !!pk.plain);
+  $('#hitSizeMsg').textContent = '';
+  renderHitChips(pk, it);
+  $('#hitLoose').value = '';
+  $('#hitExp').value = p.exp || '';
+  $('#hitMore').open = false;
+  calcHit();
+  $('#hit').classList.remove('hide');
+  $('#hit').scrollIntoView({ block: 'nearest' });
+  if (pk.plain) setTimeout(() => $('#hitN').select(), 60);
+}
+function hitValues() {
+  const num = id => { const v = $('#' + id).value.trim(); return v === '' ? null : Number(v); };
+  const n = num('hitN'), size = num('hitSize'), loose = num('hitLoose');
+  const total = Math.round(((n || 0) * (size || 0) + (loose || 0)) * 1000) / 1000;
+  return { n, size, loose, total };
+}
+function calcHit() {
+  const v = hitValues(), pend = hitCtx && hitCtx.box && !(v.size > 0) && v.n > 0;
+  $('#hitTotal').textContent = pend ? (v.loose ? fmt(v.loose) + ' ＋ ' : '') + fmt(v.n) + '箱分（量はあとで）' : fmt(v.total);
+}
+['hitN', 'hitSize', 'hitLoose'].forEach(id => $('#' + id).oninput = calcHit);
+$('#hitMinus').onclick = () => { $('#hitN').value = Math.max(0, (Number($('#hitN').value) || 0) - 1); calcHit(); };
+$('#hitPlus').onclick = () => { $('#hitN').value = (Number($('#hitN').value) || 0) + 1; calcHit(); };
+function closeHit() { $('#hit').classList.add('hide'); hitCtx = null; paused = false; lastAt = Date.now(); $('#camMsg').textContent = '枠の中にバーコードを写してください'; }
+$('#hitCancel').onclick = closeHit;
+$('#hitOk').onclick = () => {
+  const c = hitCtx, it = c.it, v = hitValues();
+  if ([v.n, v.size, v.loose].some(x => x != null && (isNaN(x) || x < 0))) return toast('数は0以上で入れてください');
+  if (v.n > 0 && !(v.size > 0) && !c.box) { $('#hitSize').focus(); return toast('1' + c.label + 'の量（' + it.unit + '）を入れてください'); }
+  const pend = c.box && v.n > 0 && !(v.size > 0);
+  if (!pend && !(v.total > 0) && !confirm('数量が0です。0として登録しますか？')) return;
+  const e = { id: uid(), yj: c.yj, name: it.name, qty: pend ? (v.loose || 0) : v.total, boxes: v.n || '', pack: v.n && v.size > 0 ? v.size : '', pend, loose: v.loose || '',
+    shelf: S.shelf, method: 'スキャン（' + (pend ? '箱・量未確定' : c.label) + '）', staff: S.staff, code: c.code, exp: $('#hitExp').value || '', lot: c.lot };
+  // 1箱（1シート）の量を、読んだバーコードごとに覚える（全店共通）
+  // 中身の単位で数えた箱は、箱の量としては覚えない
+  if (v.n > 0 && v.size > 0 && !c.plain && (c.box || !c.boxCode) && S.packs[c.code] !== v.size) {
+    S.packs[c.code] = v.size;
+    const list = [{ key: c.code, size: v.size, unit: it.unit }];
+    api('setPack', { list }).catch(() => {});
+  }
+  S.queue.push(e); saveQueue();
+  toast('送信：' + it.name + '　' + (pend ? v.n + '箱（量はあとで計算）' : fmt(v.total) + it.unit));
+  closeHit();
+  flushQueue();
+};
+
+/* ---------- 品名で探して入れる・リストにない薬（数量の入力画面） ---------- */
+/* ---------- 数量の入力（箱・シート/本/包・バラ → 薬価の単位に直して合計） ---------- */
+let itemCtx = null;
+function itemAlerts(it, exp) {
+  const a = [], t = todayStr(), nd = addMonths_(t, S.nearMonths);
+  if (it && it.keika) {
+    if (it.keika < t) a.push(['ng', '経過措置の期限が切れています（' + it.keika + 'まで）']);
+    else if (it.keika <= nd) a.push(['warn', '経過措置の期限が近づいています（' + it.keika + 'まで）']);
+  }
+  if (exp) {
+    if (exp < t) a.push(['ng', '有効期限切れです（' + exp + '）']);
+    else if (exp <= nd) a.push(['warn', '有効期限が' + S.nearMonths + 'か月以内です（' + exp + '）']);
+  }
+  if (it && S.shelf && !/期限切れ|返品予定|予製/.test(S.shelf) && it.places.length && it.places.indexOf(S.shelf) < 0)
+    a.push(['info', 'ムスビの置き場は「' + it.places.join('、') + '」です。今の棚番（' + S.shelf + '）で登録すると、差異表の「棚番が置き場と違う品目」に出ます']);
+  return a;
+}
+function stepRow(id, label, extra) {
+  return '<div class="qrow"><span class="lb">' + label + '</span><button class="btn gray sm st" data-step="' + id + '" data-d="-1">−</button>' +
+    '<input class="t num" id="' + id + '" inputmode="numeric" placeholder="0"><button class="btn gray sm st" data-step="' + id + '" data-d="1">＋</button>' + (extra || '') + '</div>';
+}
+function openItem(yj, method, code, exp, lot) {
+  if (locked()) return toast('この棚卸は確定済みです');
+  const it = yj ? S.idx.byYJ[yj] : null;
+  if (yj && !it) return toast('在庫一覧にない品目です');
+  paused = true;
+  itemCtx = { yj: yj || '', method, code: code || '', lot: lot || '', it };
+  $('#itShelf').textContent = '棚番：' + (S.shelf || 'なし');
+  const al = itemAlerts(it, exp);
+  if (al.some(x => x[0] === 'ng')) beep(false);
+  $('#itAlert').innerHTML = al.map(x => '<div class="alert ' + x[0] + '">' + esc(x[1]) + '</div>').join('');
+  $('#itOffName').classList.toggle('hide', !!it);
+  let rows = '';
+  if (it) {
+    $('#itName').textContent = it.name;
+    $('#itInfo').innerHTML = esc(it.types.join(' / ')) + '<br>置き場：' + esc(it.places.join('、') || '—') + '　理論在庫：' + fmt(it.stock) + esc(it.unit);
+    const size = S.packs[code] || S.packs[yj] || '';
+    rows += stepRow('qBox', '箱', '<span class="x">×</span><input class="t num2" id="qPack" inputmode="decimal" placeholder="1箱の量" value="' + esc(size) + '"><span class="u">' + esc(it.unit) + '</span>');
+    it.packs.forEach((p, i) => { rows += stepRow('qP' + i, esc(p.label) + '<small>（' + fmt(p.amount) + esc(p.unit) + '）</small>'); });
+    rows += '<div class="qrow"><span class="lb">バラ</span><input class="t" id="qLoose" inputmode="decimal" placeholder="0" style="flex:1;text-align:right"><span class="u">' + esc(it.unit) + '</span></div>';
+    $('#itUnit').textContent = it.unit;
+  } else {
+    $('#itName').textContent = 'リストにない薬';
+    $('#itOffName').value = itemCtx.offName || '';
+    $('#itInfo').innerHTML = code ? 'バーコード：' + esc(code) : '';
+    rows += '<div class="qrow"><span class="lb">数量</span><input class="t" id="qLoose" inputmode="decimal" placeholder="0" style="flex:1;text-align:right"></div>';
+    $('#itUnit').textContent = '';
+  }
+  $('#itRows').innerHTML = rows;
+  $('#itExp').value = exp || '';
+  $$('#itRows input').forEach(x => x.oninput = calcItem);
+  $$('#itRows [data-step]').forEach(b => b.onclick = () => {
+    const inp = $('#' + b.dataset.step); inp.value = Math.max(0, (Number(inp.value) || 0) + Number(b.dataset.d)) || ''; calcItem();
+  });
+  calcItem();
+  $('#itemSheet').classList.add('on');
+  setTimeout(() => { const f = it && (S.packs[code] || S.packs[yj]) ? $('#qBox') : $('#qLoose'); if (f) f.focus(); }, 60);
+}
+function openOff(code, name, exp, lot) {
+  closeSearch();
+  openItem('', '手入力', code, exp, lot);
+  $('#itOffName').value = name || '';
+  setTimeout(() => $('#itOffName').focus(), 80);
+}
+function itemValues() {
+  const it = itemCtx.it, v = id => { const e = $('#' + id); return e && e.value !== '' ? Number(e.value) : null; };
+  const boxes = it ? v('qBox') : null, size = it ? v('qPack') : null, loose = v('qLoose');
+  let total = 0, any = false;
+  if (boxes != null) { any = true; total += boxes * (size || 0); }
+  if (it) it.packs.forEach((p, i) => { const n = v('qP' + i); if (n != null) { any = true; total += n * p.amount; } });
+  if (loose != null) { any = true; total += loose; }
+  return { boxes, size, loose, total: Math.round(total * 1000) / 1000, any };
+}
+function calcItem() { $('#itTotal').textContent = fmt(itemValues().total); }
+function closeItem() { $('#itemSheet').classList.remove('on'); itemCtx = null; paused = false; lastCode = ''; }
+$('#itCancel').onclick = closeItem;
+$('#itOk').onclick = () => {
+  const c = itemCtx, it = c.it, v = itemValues();
+  if (!v.any) return toast('数量を入れてください');
+  if ([v.boxes, v.size, v.loose, v.total].some(x => x != null && (isNaN(x) || x < 0))) return toast('数量は0以上の数で入れてください');
+  if (v.boxes > 0 && !(v.size > 0)) return toast('1箱の量（' + (it ? it.unit : '') + '）を入れてください');
+  const name = it ? it.name : $('#itOffName').value.trim();
+  if (!name) return toast('品名を入れてください');
+  const exp = $('#itExp').value || '';
+  const e = { id: uid(), yj: c.yj, name, qty: v.total, boxes: v.boxes || '', pack: v.boxes ? v.size : '',
+    loose: Math.round((v.total - (v.boxes || 0) * (v.size || 0)) * 1000) / 1000,
+    shelf: S.shelf, method: c.method === '読取' ? 'スキャン' : '手入力', staff: S.staff, code: c.code, exp, lot: c.lot };
+  // 1箱の量を覚える（読んだバーコードごと。バーコードがなければYJコードで）
+  if (it && v.boxes > 0) {
+    const list = [];
+    const key = c.code || c.yj;
+    if (S.packs[key] !== v.size) { S.packs[key] = v.size; list.push({ key, size: v.size, unit: it.unit }); }
+    if (c.code && !S.packs[c.yj]) { S.packs[c.yj] = v.size; list.push({ key: c.yj, size: v.size, unit: it.unit }); }
+    if (list.length) api('setPack', { list }).catch(() => {});
+  }
+  S.queue.push(e); saveQueue();
+  toast('登録：' + name + '　' + fmt(v.total) + (it ? it.unit : ''));
+  closeItem();
+  flushQueue();
+};
+
+/* ---------- 品名検索 ---------- */
+let searchCb = null, searchPreset = null, searchCtx = null;
+// 同じメーカー（JANの先頭7桁が同じ）の品目を候補にする
+function companyCands(code) {
+  const j13 = code.length === 14 ? code.slice(1) : code;
+  const pre = j13.slice(0, 7);
+  const seen = new Set(), out = [];
+  S.master.forEach(r => { const jan = normJan(r[7]); if (jan.slice(0, 7) === pre && !seen.has(r[0])) { seen.add(r[0]); out.push(r[0]); } });
+  return out;
+}
+function openSearch(msg, cb, initial, preset) {
+  paused = true;
+  searchCb = cb; searchPreset = preset && preset.length ? preset : null;
+  $('#srMsg').textContent = msg || '';
+  $('#srInput').value = initial || '';
+  renderSearch();
+  $('#searchSheet').classList.add('on');
+  setTimeout(() => $('#srInput').focus(), 50);
+}
+function closeSearch() { $('#searchSheet').classList.remove('on'); searchCb = null; paused = false; }
+function renderSearch() {
+  const q = normName($('#srInput').value);
+  let res = [];
+  if (searchPreset) res = searchPreset.map(yj => S.idx.list.find(x => x.yj === yj)).filter(x => x && (!q || x.n.indexOf(q) >= 0)).slice(0, 60);
+  if (q) {
+    const add = x => { if (res.indexOf(x) < 0) res.push(x); };
+    S.idx.list.filter(x => x.n.indexOf(q) >= 0).slice(0, 40).forEach(add);
+    if (res.length < 5 && q.length >= 2) {
+      const bg = bigrams(q);
+      S.idx.list.map(x => ({ x, s: dice(bg, x.bg) })).filter(o => o.s > 0.3).sort((a, b) => b.s - a.s).slice(0, 10).forEach(o => add(o.x));
+    }
+  }
+  $('#srList').innerHTML = res.map(x => {
+    const it = S.idx.byYJ[x.yj];
+    return '<li data-yj="' + esc(x.yj) + '"><b>' + esc(it.name) + '</b><br><span class="sub">' + esc(it.types.join(' / ')) + '　理論 ' + fmt(it.stock) + esc(it.unit) + '</span></li>';
+  }).join('') || (q ? '<li class="sub">見つかりません</li>' : '');
+}
+$('#srInput').oninput = renderSearch;
+$('#srList').onclick = e => {
+  const li = e.target.closest('li[data-yj]'); if (!li) return;
+  const cb = searchCb; closeSearch(); if (cb) cb(li.dataset.yj);
+};
+$('#srCancel').onclick = () => { searchCtx = null; closeSearch(); };
+$('#srOff').onclick = () => {
+  if (locked()) return toast('この棚卸は確定済みです');
+  const c = searchCtx || {};
+  searchCtx = null;
+  openOff(c.code || '', $('#srInput').value.trim(), c.exp || '', c.lot || '');
+};
+$('#btnSearch').onclick = () => {
+  if (locked()) return toast('この棚卸は確定済みです');
+  searchCtx = null;
+  openSearch('品名の一部を入れて選んでください', yj => openItem(yj, '手入力', ''));
+};
+
+
+/* ---------- レシート（iPhoneの「テキストをスキャン」で入れた文字を読む） ---------- */
+let R = null;
+function receiptFromText(text, barNo, how) {
+  const pr = parseReceipt(text);
+  R = { no: barNo || pr.receiptNo, date: pr.date, totals: pr.totals, raw: text, how: how || 'text', shelf: S.shelf || '予製',
+    lines: pr.items.map(x => { const m = matchName(x.name, S.idx, S.names); return { raw: x.name, n: m.n, yj: m.yj, how: m.how, cands: m.cands, qty: x.qty, ho: x.ho, off: false, changed: false }; }) };
+  renderReceipt();
+  return pr.items.length;
+}
+function parseRcText(quiet) {
+  if (!S.master.length) return toast('先に在庫一覧CSVを取り込んでください');
+  const t = $('#rcText').value.trim();
+  if (!t) { if (!quiet) toast('枠にレシートの文字を入れてください'); return; }
+  const n = receiptFromText(t, '', 'text');
+  if (!n && !quiet) toast('品目が見つかりませんでした。品名と数量の部分が入っているか確認してください');
+}
+$('#btnRcParse').onclick = () => parseRcText(false);
+$('#btnRcClear').onclick = () => { $('#rcText').value = ''; R = null; renderReceipt(); };
+let rcTimer = null;
+$('#rcText').addEventListener('input', () => { clearTimeout(rcTimer); rcTimer = setTimeout(() => parseRcText(true), 900); });
+$('#btnReceipt').onclick = () => { if (!S.master.length) return toast('先に在庫一覧CSVを取り込んでください'); $('#fileReceipt').click(); };
+$('#fileReceipt').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  busy(true, 'レシートを読み取っています…');
+  try {
+    const c = await fileToCanvas(f, 2000);
+    let barNo = '';
+    try {
+      const r = await decodeImageData(c.getContext('2d').getImageData(0, 0, c.width, c.height));
+      const p = r.map(x => parseCode(x.text)).find(p => p.kind === 'receipt');
+      if (p) barNo = p.value;
+    } catch (err) {}
+    busy(true, 'スマホの中で文字を読み取っています…');
+    const w = await getOcr();
+    const text = (await w.recognize(toGray(c))).data.text;
+    busy(false);
+    const n = receiptFromText(text, barNo, 'phone');
+    if (!n) toast('品目が見つかりませんでした。「テキストをスキャン」をお使いください', 4000);
+  } catch (err) { busy(false); alert(err.message); }
+};
+function renderReceipt() {
+  const box = $('#rcptResult');
+  if (!R) { box.innerHTML = ''; return; }
+  const act = R.lines.filter(l => !l.off);
+  let tab = 0, cap = 0;
+  act.forEach(l => { const it = S.idx.byYJ[l.yj]; const isCap = /カプセル/.test(it ? it.unit + it.name : l.raw); if (isCap) cap += Number(l.qty) || 0; else tab += Number(l.qty) || 0; });
+  const chk = [];
+  if (R.totals.tab != null) chk.push('錠 ' + fmt(tab) + ' / レシート ' + fmt(R.totals.tab) + (tab === R.totals.tab ? ' ✓' : ' ✗'));
+  if (R.totals.cap != null) chk.push('カプセル ' + fmt(cap) + ' / レシート ' + fmt(R.totals.cap) + (cap === R.totals.cap ? ' ✓' : ' ✗'));
+  const allOk = (R.totals.tab == null || tab === R.totals.tab) && (R.totals.cap == null || cap === R.totals.cap);
+  const ng = act.filter(l => !l.yj || l.qty == null || l.qty === '').length;
+  const shelves = ['予製'].concat(S.shelves.filter(s => s !== '予製'));
+  box.innerHTML =
+    '<div class="card"><h2>読み取り結果（' + R.lines.length + '品目）</h2>' +
+    '<label class="f" style="margin-top:0">履歴番号（二重取り込み防止）</label><input class="t" id="rcNo" value="' + esc(R.no) + '" placeholder="R026006479">' +
+    '<div class="sub" style="margin-top:6px">' + esc(R.date) + '　読み取り：' + (R.how === 'phone' ? '写真（予備）' : 'テキストをスキャン') + '</div>' +
+    '<label class="f">登録する棚番</label><select class="t" id="rcShelf">' + shelves.map(s => '<option' + (s === R.shelf ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select>' +
+    '<div style="margin-top:10px">' + (chk.length ? '<span class="tag ' + (allOk ? 'ok' : 'ng') + '">合計チェック</span> <span class="sub">' + esc(chk.join('　')) + '</span>' : '<span class="tag warn">合計欄を読めませんでした</span>') + '</div>' +
+    '</div>' +
+    R.lines.map((l, i) => {
+      const it = S.idx.byYJ[l.yj];
+      const cls = l.off ? 'off' : (!l.yj ? 'ng' : (l.how === 'fuzzy' ? 'warn' : ''));
+      const tag = l.off ? '<span class="tag">除外</span>' : !l.yj ? '<span class="tag ng">要選択</span>' :
+        l.how === 'fuzzy' ? '<span class="tag warn">似ている品目・確認</span>' : l.how === 'manual' ? '<span class="tag ok">選択済み</span>' : '<span class="tag ok">一致</span>';
+      return '<div class="rline ' + cls + '"><div class="top"><div>' + tag + (l.ho ? '<span class="tag">補</span>' : '') +
+        '<div style="font-weight:700;margin-top:4px">' + esc(it ? it.name : '（未選択）') + '</div>' +
+        '<div class="sub">読取：' + esc(l.raw) + (it ? '<br>YJ：' + esc(it.yj) : '') + '</div></div>' +
+        '<div style="text-align:right"><input class="t q" data-q="' + i + '" inputmode="decimal" value="' + esc(l.qty == null ? '' : l.qty) + '"><div class="sub">' + esc(it ? it.unit : '') + '</div></div></div>' +
+        ((!l.off && (l.how === 'none' || l.how === 'fuzzy') && l.cands && l.cands.length) ? '<div class="sub" style="margin-top:8px">候補をタップ：</div><div class="btns" style="margin-top:4px">' +
+          l.cands.filter(c => c.yj !== l.yj && S.idx.byYJ[c.yj]).slice(0, 3).map(c => '<button class="btn sm gray" style="flex:1 1 100%;justify-content:flex-start;text-align:left" data-pick="' + i + '" data-yj="' + esc(c.yj) + '">' + esc(S.idx.byYJ[c.yj].name) + '</button>').join('') + '</div>' : '') +
+        '<div class="btns" style="margin-top:8px"><button class="btn sm line" data-ch="' + i + '">品目を変更</button><button class="btn sm gray" data-off="' + i + '">' + (l.off ? '戻す' : '除外') + '</button></div></div>';
+    }).join('') +
+    '<div class="card"><div class="btns"><button class="btn gray" id="rcCancel">やめる</button><button class="btn" id="rcOk"' + (ng ? ' disabled style="opacity:.5"' : '') + '>この内容で登録</button></div>' +
+    (ng ? '<p class="sub">品目か数量が決まっていない行が ' + ng + ' 件あります。</p>' : '') +
+    '<details style="margin-top:8px"><summary class="sub">読み取った文字を見る</summary><pre class="raw">' + esc(R.raw) + '</pre></details></div>';
+  $$('#rcptResult [data-q]').forEach(inp => inp.onchange = () => { const l = R.lines[inp.dataset.q]; l.qty = inp.value === '' ? null : Number(inp.value); renderReceipt(); });
+  $$('#rcptResult [data-pick]').forEach(b => b.onclick = () => { const l = R.lines[b.dataset.pick]; l.yj = b.dataset.yj; l.how = 'manual'; l.changed = true; renderReceipt(); });
+  $$('#rcptResult [data-off]').forEach(b => b.onclick = () => { const l = R.lines[b.dataset.off]; l.off = !l.off; renderReceipt(); });
+  $$('#rcptResult [data-ch]').forEach(b => b.onclick = () => {
+    const l = R.lines[b.dataset.ch];
+    openSearch('レシートの品名：' + l.raw, yj => { l.yj = yj; l.how = 'manual'; l.changed = true; renderReceipt(); }, (l.raw || '').replace(/錠.*$|カプセル.*$/, ''));
+  });
+  $('#rcNo').onchange = e => R.no = e.target.value.trim().toUpperCase();
+  $('#rcShelf').onchange = e => R.shelf = e.target.value;
+  $('#rcCancel').onclick = () => { R = null; renderReceipt(); };
+  $('#rcOk').onclick = submitReceipt;
+}
+async function submitReceipt() {
+  if (locked()) return toast('この棚卸は確定済みです');
+  const act = R.lines.filter(l => !l.off);
+  if (!act.length) return toast('登録する品目がありません');
+  if (act.some(l => !(Number(l.qty) >= 0))) return toast('数量は0以上の数で入れてください');
+  if (!R.no && !confirm('履歴番号が空です。二重取り込みのチェックができませんが、登録しますか？')) return;
+  const entries = act.map(l => { const it = S.idx.byYJ[l.yj]; return { id: uid(), yj: it.yj, name: it.name, qty: Number(l.qty), loose: Number(l.qty), shelf: R.shelf, method: 'レシート', staff: S.staff, code: '' }; });
+  busy(true, '登録しています…');
+  try {
+    const r = await api('addCounts', { entries, receiptNo: R.no });
+    const learn = act.filter(l => l.changed || l.how === 'fuzzy').map(l => ({ name: l.n, yj: l.yj }));
+    learn.forEach(x => S.names[x.name] = x.yj);
+    if (learn.length) api('learnNames', { list: learn }).catch(() => {});
+    entries.forEach(e => addLast(e, r.totals && r.totals[e.yj]));
+    busy(false);
+    toast(entries.length + '品目を登録しました');
+    R = null; $('#rcText').value = ''; renderReceipt();
+  } catch (e) { busy(false); alert(e.message); }
+}
+
+/* ---------- 一覧 ---------- */
+async function loadList() {
+  if (!S.idx) return;
+  const ul = $('#allList');
+  ul.innerHTML = '<li class="sub">読み込み中…</li>';
+  try {
+    await flushQueue();
+    const r = await api('recent', { limit: 200 });
+    ul.innerHTML = r.list.map(x => {
+      const unit = (S.idx.byYJ[x.yj] || {}).unit || '';
+      const how = x.boxes ? x.boxes + '箱×' + x.pack + (x.loose ? '＋' + fmt(x.loose) : '') : '';
+      return '<li><div style="display:flex;gap:8px;align-items:center"><div style="flex:1;min-width:0"><b>' + esc(x.name) + '</b>' + (x.off ? ' <span class="tag warn">リスト外</span>' : '') + ' ' + fmt(x.qty) + esc(unit) +
+        (how ? ' <span class="sub">（' + esc(how) + '）</span>' : '') +
+        '<br><span class="sub">' + esc(x.time.slice(5, 16)) + '　' + esc(x.shelf || '棚番なし') + '　' + esc(x.method) + '　' + esc(x.staff) + (x.exp ? '　期限 ' + esc(x.exp) : '') + (x.receipt ? '　' + esc(x.receipt) : '') + '</span></div>' +
+        (locked() ? '' : '<button class="btn sm gray" data-del="' + esc(x.id) + '">取消</button>') + '</div></li>';
+    }).join('') || '<li class="sub">まだ登録がありません</li>';
+    $$('#allList [data-del]').forEach(b => b.onclick = async () => {
+      if (!confirm('この登録を取り消しますか？')) return;
+      try { await api('deleteCount', { id: b.dataset.del }); toast('取り消しました'); loadList(); } catch (e) { alert(e.message); }
+    });
+  } catch (e) { ul.innerHTML = '<li class="sub">' + esc(e.message) + '</li>'; }
+}
+$('#btnListReload').onclick = loadList;
+
+/* ---------- 差異表 ---------- */
+let REP = null;
+$('#btnReport').onclick = async () => {
+  busy(true, '差異表を作っています…');
+  try {
+    await flushQueue();
+    REP = await api('report');
+    busy(false); renderReport();
+  } catch (e) { busy(false); alert(e.message); }
+};
+$('#repFilter').onchange = renderReport;
+const yen = n => Math.round(n).toLocaleString('ja-JP');
+function renderReport() {
+  if (!REP) return;
+  const s = REP.summary;
+  $('#repSum').innerHTML = '<div class="sum"><div><span class="sub">数えた品目</span><b>' + s.counted + ' / ' + s.items + '</b></div>' +
+    '<div><span class="sub">差異金額（合計）</span><b>' + yen(s.amount) + '円</b></div>' +
+    '<div><span class="sub">プラス / マイナス</span><b style="font-size:15px">+' + yen(s.plus) + ' / ' + yen(s.minus) + '</b></div>' +
+    '<div><span class="sub">期限切れの棚（薬価）</span><b>' + yen(s.expiredAmount) + '円</b></div></div>' +
+    '<p class="sub">リストにない品目 ' + REP.offList.length + '件　棚番が置き場と違う ' + REP.wrongShelf.length + '件　有効期限 ' + REP.expiry.length + '件　経過措置 ' + REP.keikaList.length + '件' + (REP.boxPending.length ? '<br><b style="color:var(--warn)">箱の量が未確定 ' + REP.boxPending.length + '件（数量に入っていません）</b>' : '') + '<br>棚卸日 ' + esc(REP.date) + '（' + esc(REP.state) + '）</p>';
+  $('#repCard').classList.remove('hide');
+  const f = $('#repFilter').value, L = REP.list;
+  const td = (v, c) => '<td' + (c ? ' class="' + c + '"' : '') + '>' + v + '</td>';
+  const sub = t => '<br><span class="sub">' + t + '</span>';
+  let head, rows;
+  if (f === 'off') {
+    head = ['品名', '棚番', '数量'];
+    rows = REP.offList.map(x => '<tr>' + td(esc(x.name) + sub(esc(x.code || '') + (x.staff ? '　' + esc(x.staff) : ''))) + td(esc(x.shelf || '—')) + td(fmt(x.qty)) + '</tr>');
+  } else if (f === 'shelf') {
+    head = ['品名', '数えた棚', '置き場', '数量'];
+    rows = REP.wrongShelf.map(x => '<tr>' + td(esc(x.name) + sub(esc(x.yj))) + td(esc(x.shelf)) + td(esc(x.places)) + td(fmt(x.qty) + esc(x.unit)) + '</tr>');
+  } else if (f === 'expiry') {
+    head = ['品名', '有効期限', '状態', '数量'];
+    rows = REP.expiry.map(x => '<tr>' + td(esc(x.name) + sub(esc(x.shelf || '') + (x.lot ? '　ロット ' + esc(x.lot) : ''))) + td(esc(x.exp)) + td(esc(x.status), x.status === '期限切れ' ? 'm' : '') + td(fmt(x.qty) + esc(x.unit)) + '</tr>');
+  } else if (f === 'pend') {
+    head = ['品名', '棚番', '箱数'];
+    rows = REP.boxPending.map(x => '<tr>' + td(esc(x.name) + sub(esc(x.code))) + td(esc(x.shelf || '—')) + td(fmt(x.boxes) + '箱') + '</tr>');
+  } else if (f === 'keika') {
+    head = ['品名', '経過措置', '状態', '実数'];
+    rows = REP.keikaList.map(x => '<tr>' + td(esc(x.name) + sub(esc(x.yj))) + td(esc(x.keika)) + td(esc(x.status), x.status === '経過措置切れ' ? 'm' : '') + td(fmt(x.count) + esc(x.unit)) + '</tr>');
+  } else {
+    head = ['品名', '理論', '実数', '差異', '金額'];
+    let l = L.filter(x => f === 'all' ? true : f === 'zero' ? x.count === 0 && x.theory !== 0 : f === 'exp' ? (x.expired || x.ret) : x.diff !== 0);
+    l = l.slice().sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
+    rows = l.map(x => '<tr>' + td(esc(x.name) + sub(esc(x.yj) + (x.expired ? '　期限切れ ' + fmt(x.expired) : '') + (x.ret ? '　返品予定 ' + fmt(x.ret) : ''))) +
+      td(fmt(x.theory)) + td(fmt(x.count)) + td((x.diff > 0 ? '+' : '') + fmt(x.diff), x.diff < 0 ? 'm' : x.diff > 0 ? 'p' : '') + td(yen(x.amount)) + '</tr>');
+  }
+  const n = rows.length;
+  $('#repTable').innerHTML = '<tr>' + head.map(h => '<th>' + h + '</th>').join('') + '</tr>' + rows.slice(0, 400).join('') +
+    (n > 400 ? '<tr><td colspan="' + head.length + '" class="sub">先頭400件を表示（CSVには全件入ります）</td></tr>' : '') +
+    (n ? '' : '<tr><td colspan="' + head.length + '" class="sub">該当なし</td></tr>');
+  renderSend();
+}
+function csvCell(v) { const s = String(v == null ? '' : v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
+function downloadCsv(name, rows) {
+  const text = '﻿' + rows.map(r => r.map(csvCell).join(',')).join('\r\n');
+  const blob = new Blob([text], { type: 'text/csv;charset=utf-8' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = name;
+  document.body.appendChild(a); a.click(); a.remove();
+}
+const fileDate = () => (S.date || todayStr()).replace(/-/g, '');
+$('#btnCsvRep').onclick = () => { if (REP) downloadCsv('差異表_' + S.store + '_' + fileDate() + '.csv', reportCsv(REP)); };
+$('#btnCsvDet').onclick = async () => {
+  busy(true);
+  try { const r = await api('details'); busy(false); downloadCsv('明細_' + S.store + '_' + fileDate() + '.csv', [r.head].concat(r.list)); }
+  catch (e) { busy(false); alert(e.message); }
+};
+// 本部への送信（送り先と送り方が決まってから使えるようにする）
+const FEATURE_SEND = false;
+function renderSend() {
+  const card = $('#sendCard');
+  card.classList.toggle('hide', !FEATURE_SEND || !REP);
+  if (!FEATURE_SEND || !REP) return;
+  if (locked()) { $('#sendInfo').textContent = '確定済み（' + (S.confirmed || '') + '）'; $('#btnSend').disabled = true; return; }
+  $('#btnSend').disabled = !S.mail;
+  $('#sendInfo').textContent = S.mail ? '送り先：' + S.mail + '。送ると、この棚卸は確定して追加や取消ができなくなります。' : '設定画面で本部の送り先メールアドレスを入れると使えます。';
+}
+$('#btnSend').onclick = async () => {
+  if (!confirm('差異表を ' + S.mail + ' に送り、この棚卸を確定します。よろしいですか？')) return;
+  busy(true, '送っています…');
+  try { const r = await api('confirmSend', { staff: S.staff }); await loadMaster(); busy(false); toast('送りました：' + r.sentTo, 3500); renderSend(); }
+  catch (e) { busy(false); alert(e.message); }
+};
+
+/* ---------- 設定 ---------- */
+const COLS = { yj: ['YJコード', 'YJ'], name: ['医薬品名', '品名'], type: ['需要タイプ名', '需要タイプ'], unit: ['単位'], place: ['置き場', '棚番'],
+  stock: ['在庫数', '理論在庫'], price: ['単位薬価', '薬価'], jan: ['JANコード', 'JAN'], keika: ['経過措置による使用期限', '経過措置期限', '経過措置'] };
+// Musubiの在庫一覧CSVを読んで [YJ, 品名, 需要タイプ, 単位, 置き場, 在庫数, 単位薬価, JAN, 経過措置期限] の行にします
+async function readMusubiCsv(f) {
+  const buf = await f.arrayBuffer();
+  let text;
+  try { text = new TextDecoder('utf-8', { fatal: true }).decode(buf); } catch (err) { text = new TextDecoder('shift_jis').decode(buf); }
+  text = text.replace(/^﻿/, '');
+  const rows = parseCSV(text).filter(r => r.some(c => c.trim()));
+  if (!rows.length) throw new Error('CSVが空です');
+  const h = rows[0].map(x => x.trim());
+  const col = k => { for (const n of COLS[k]) { const i = h.indexOf(n); if (i >= 0) return i; } return -1; };
+  const miss = ['yj', 'name', 'stock'].filter(k => col(k) < 0).map(k => COLS[k][0]);
+  if (miss.length) throw new Error('CSVに「' + miss.join('」「') + '」の列が見つかりません');
+  const ix = ['yj', 'name', 'type', 'unit', 'place', 'stock', 'price', 'jan', 'keika'].map(col);
+  return rows.slice(1).map(r => ix.map((i, k) => {
+    let v = i < 0 ? '' : String(r[i] == null ? '' : r[i]).trim();
+    if (k === 8 && v) v = parseKeikaDate(v) || '';
+    return v;
+  })).filter(r => r[0] && r[1]);
+}
+let CSVROWS = null;
+$('#btnCsv').onclick = () => { if (!S.date) return toast('スタート画面で棚卸実施日を選んでください'); $('#fileCsv').click(); };
+$('#fileCsv').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  try {
+    CSVROWS = await readMusubiCsv(f);
+    const yjN = new Set(CSVROWS.map(r => r[0])).size;
+    const same = !!S.session;
+    $('#csvPreview').innerHTML = '<div style="margin-top:10px"><b>' + esc(f.name) + '</b><br><span class="sub">' + CSVROWS.length + '行（' + yjN + '品目）　棚卸実施日 ' + esc(S.date) + '</span>' +
+      '<ul class="list">' + CSVROWS.slice(0, 3).map(r => '<li class="sub">' + esc(r[1]) + '　' + esc(r[5]) + esc(r[3]) + '</li>').join('') + '</ul>' +
+      '<button class="btn wide" id="btnCsvGo">' + (same ? '在庫一覧を入れ替える（数えた分は残します）' : 'この内容で棚卸を始める') + '</button></div>';
+    $('#btnCsvGo').onclick = uploadCsv;
+  } catch (err) { alert('CSVを読めませんでした：' + err.message); }
+};
+async function uploadCsv() {
+  busy(true, '取り込んでいます…');
+  try {
+    const r = await api('uploadMaster', { rows: CSVROWS, date: S.date });
+    await loadMaster();
+    busy(false);
+    CSVROWS = null; $('#csvPreview').innerHTML = '';
+    toast(r.count + '行を取り込みました' + (r.shelvesAdded && r.shelvesAdded.length ? '。棚番に置き場を' + r.shelvesAdded.length + '件足しました' : ''), 3500);
+    show('v-shelf');
+  } catch (e) { busy(false); alert(e.message); }
+}
+
+/* ---------- スプレッドシートなしで試す（CSVはこのスマホの中だけで読み、どこにも送りません） ---------- */
+const TRY = { master: [], counts: [], shelves: [] };
+const lsJson = (k, d) => { try { return JSON.parse(ls(k) || '') || d; } catch (e) { return d; } };
+function tryShelves(rows) {
+  const s = [];
+  rows.forEach(r => { const p = String(r[4] || '').trim(); if (p && !/^(入庫歴なし)?$/.test(p) && s.indexOf(p) < 0) s.push(p); });
+  return s;
+}
+async function tryApi(action, d) {
+  const codes = lsJson('tryCodes', {}), packs = lsJson('tryPacks', {});
+  switch (action) {
+    case 'login': case 'createStore': case 'learnNames': return { ok: true };
+    case 'getMaster':
+      return { ok: true, master: TRY.master, codes, names: {}, packs, keika: {}, shelves: TRY.shelves, nearMonths: S.nearMonths == null ? 6 : S.nearMonths,
+        mail: '', session: TRY.master.length ? 'try' : '', date: S.date, started: '', state: TRY.master.length ? '進行中' : '', confirmed: '' };
+    case 'uploadMaster': {
+      TRY.master = d.rows || []; const add = tryShelves(TRY.master).filter(x => TRY.shelves.indexOf(x) < 0);
+      TRY.shelves = TRY.shelves.concat(add);
+      return { ok: true, count: TRY.master.length, shelvesAdded: add };
+    }
+    case 'addCounts': {
+      const have = new Set(TRY.counts.map(c => c.id)), t = new Date().toLocaleString('ja-JP');
+      (d.entries || []).forEach(e => { if (e.id && !have.has(e.id)) TRY.counts.push(Object.assign({ time: t, off: !e.yj }, e, { qty: Number(e.qty) || 0 })); });
+      const totals = {};
+      TRY.counts.forEach(c => { if (c.yj) totals[c.yj] = Math.round(((totals[c.yj] || 0) + c.qty) * 1000) / 1000; });
+      return { ok: true, added: (d.entries || []).length, totals };
+    }
+    case 'recent': return { ok: true, list: TRY.counts.slice(-(d.limit || 200)).reverse() };
+    case 'deleteCount': TRY.counts = TRY.counts.filter(c => c.id !== d.id); return { ok: true };
+    case 'learnCode': if (d.code && d.yj) { codes[d.code] = d.yj; ls('tryCodes', JSON.stringify(codes)); } return { ok: true };
+    case 'setPack': (d.list || []).forEach(x => { if (x.key && x.size > 0) packs[x.key] = Number(x.size); }); ls('tryPacks', JSON.stringify(packs)); return { ok: true };
+    case 'setShelves': TRY.shelves = d.shelves || []; return { ok: true };
+    case 'setSettings': if (d.nearMonths !== undefined) S.nearMonths = Number(d.nearMonths); return { ok: true };
+    case 'report': {
+      if (!TRY.master.length) throw new Error('在庫一覧CSVが読み込まれていません');
+      const rep = computeReport(TRY.master, TRY.counts, { keika: {}, packs, nearMonths: S.nearMonths, today: todayStr() });
+      return Object.assign({ ok: true, session: 'try', date: S.date, state: '進行中', mail: '', nearMonths: S.nearMonths }, rep);
+    }
+    case 'details': {
+      const head = ['時刻', '担当', 'YJコード', '品名', '数量', '箱数', '1箱の量', 'バラ', '棚番', '入力方法', 'コード', '有効期限', 'ロット'];
+      return { ok: true, head, list: TRY.counts.map(c => [c.time, c.staff, c.yj, c.name, c.qty, c.boxes, c.pack, c.loose, c.shelf, c.method, c.code, c.exp, c.lot]) };
+    }
+    default: throw new Error('お試しでは使えない操作です（確定・本部送信など）');
+  }
+}
+$('#btnTry').onclick = () => $('#fileTry').click();
+$('#fileTry').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  busy(true, 'CSVを読んでいます…');
+  try {
+    const rows = await readMusubiCsv(f);
+    if (!rows.length) throw new Error('品目が見つかりません');
+    S.api = 'try'; S.store = 'お試し'; S.date = $('#inStartDate').value || todayStr(); S.queue = [];
+    TRY.master = rows; TRY.counts = []; TRY.shelves = tryShelves(rows);
+    await loadMaster();
+    busy(false);
+    toast(rows.length + '行を読み込みました。棚番を選んでスキャンしてください', 3500);
+    show('v-shelf');
+  } catch (err) { busy(false); alert('CSVを読めませんでした：' + err.message); }
+};
+function renderSetting() {
+  $('#sessInfo').textContent = S.session ? '今の棚卸：棚卸日 ' + S.date + '（' + (S.state || '進行中') + '）／ ' + new Set(S.master.map(r => r[0])).size + '品目' : 'まだ棚卸は始まっていません';
+  $('#inDate').value = S.date || '';
+  $('#inShelves').value = S.shelves.join('\n');
+  $('#inNear').value = S.nearMonths;
+  $('#inMail').value = S.mail;
+  $$('.feat-send').forEach(x => x.classList.toggle('hide', !FEATURE_SEND));
+  $('#reopenBox').classList.toggle('hide', !locked());
+  $('#inStaff2').value = S.staff;
+  $('#apiInfo').textContent = 'API：' + S.api;
+}
+$('#btnShelfSave').onclick = async () => {
+  const list = $('#inShelves').value.split('\n').map(s => s.trim()).filter(Boolean);
+  busy(true);
+  try { await api('setShelves', { shelves: list }); S.shelves = list; renderHeader(); busy(false); toast('棚番を保存しました'); }
+  catch (e) { busy(false); alert(e.message); }
+};
+$('#btnQr').onclick = () => {
+  const list = $('#inShelves').value.split('\n').map(s => s.trim()).filter(Boolean);
+  const area = $('#qrArea'); area.innerHTML = '';
+  if (!window.QRCode) return alert('QRコードの部品を読み込めませんでした');
+  list.forEach(s => {
+    const d = document.createElement('div'); d.className = 'q';
+    d.innerHTML = '<div class="c"></div><b>' + esc(s) + '</b>';
+    area.appendChild(d);
+    new QRCode(d.querySelector('.c'), { text: '棚番:' + s, width: 120, height: 120, correctLevel: QRCode.CorrectLevel.M });
+  });
+  $('#qrPrintBtns').classList.toggle('hide', !list.length);
+};
+$('#btnPrint').onclick = () => { document.body.classList.add('printqr'); window.print(); setTimeout(() => document.body.classList.remove('printqr'), 1000); };
+$('#btnSetSave').onclick = async () => {
+  const near = Number($('#inNear').value);
+  if (!(near >= 0 && near <= 36)) return toast('期限切迫の月数は0〜36で入れてください');
+  const data = { nearMonths: near };
+  if (FEATURE_SEND) data.mail = $('#inMail').value.trim();
+  busy(true);
+  try { await api('setSettings', data); S.nearMonths = near; if (FEATURE_SEND) S.mail = data.mail; busy(false); toast('保存しました'); }
+  catch (e) { busy(false); alert(e.message); }
+};
+$('#btnReopen').onclick = async () => {
+  if (!confirm('確定を取り消して、また数えられるようにしますか？')) return;
+  busy(true);
+  try { await api('reopen'); await loadMaster(); busy(false); toast('確定を取り消しました'); }
+  catch (e) { busy(false); alert(e.message); }
+};
+// 経過措置の期限（厚労省の薬価基準収載品目リスト）の取り込みは次の版で付けます
+const FEATURE_KEIKA = false;
+$('#btnStaffSave').onclick = () => { const v = $('#inStaff2').value.trim(); if (!v) return; S.staff = v; ls('staff', v); renderHeader(); toast('保存しました'); };
+$('#btnLogout').onclick = () => {
+  if (S.queue.length && !confirm('未送信が ' + S.queue.length + ' 件あります。ログアウトすると消えます。よろしいですか？')) return;
+  stopCam(); Auth.logout(); if (S.api !== 'try') ls('queue', null); S.queue = []; S.idx = null; S.master = [];
+  renderHeader(); initLogin(); show('v-login');
+};
+
+/* ---------- 起動 ---------- */
+(async function boot() {
+  $$('.feat-keika').forEach(x => x.classList.toggle('hide', !FEATURE_KEIKA));
+  $$('.feat-send').forEach(x => x.classList.toggle('hide', !FEATURE_SEND));
+  initLogin();
+  show('v-login');
+})();
+
+</script>
+</body>
+</html>

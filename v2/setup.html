@@ -1,0 +1,89 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>医薬品棚卸し（新）準備の手順</title>
+<style>
+body{margin:0;background:#f4f6f7;color:#1d2327;font-family:-apple-system,BlinkMacSystemFont,"Hiragino Sans","Noto Sans JP",sans-serif;font-size:16px;line-height:1.6}
+main{max-width:640px;margin:0 auto;padding:14px}
+h1{font-size:20px;margin:6px 0 12px}
+.card{background:#fff;border-radius:12px;padding:14px;margin-bottom:12px;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.card h2{font-size:16px;margin:0 0 6px;color:#1f6f5c}
+ol{padding-left:22px;margin:6px 0}
+li{margin:4px 0}
+b.k{background:#e6f2ee;padding:0 4px;border-radius:4px}
+.btn{display:block;width:100%;border:0;border-radius:10px;padding:14px;background:#1f6f5c;color:#fff;font-size:17px;font-weight:700}
+textarea{width:100%;height:90px;font-size:12px;margin-top:8px;border:1px solid #d9dee2;border-radius:8px}
+.sub{color:#5f6b73;font-size:14px}
+#msg{font-weight:700;color:#1f6f5c;margin-top:8px}
+</style>
+</head>
+<body>
+<main>
+<h1>新しい棚卸しアプリの準備（最初の1回だけ）</h1>
+<p class="sub">今までの棚卸しアプリとスプレッドシートには触りません。新しいスプレッドシートを1つ作り、そこにコードを貼ります。iPhoneのSafariでできます。</p>
+
+<div class="card">
+  <h2>1. コードをコピーする</h2>
+  <button class="btn" id="copy">コードをコピー</button>
+  <div id="msg"></div>
+  <textarea id="code" readonly placeholder="読み込み中…"></textarea>
+  <p class="sub">ボタンでコピーできないときは、上の枠を長押しして「すべてを選択」→「コピー」でも大丈夫です。</p>
+</div>
+
+<div class="card">
+  <h2>2. 新しいスプレッドシートを作る</h2>
+  <ol>
+    <li>Safariで <b class="k">sheets.new</b> を開く（Googleにログインした状態で）</li>
+    <li>アドレス欄の左の <b class="k">ぁあ</b>（または <b class="k">AA</b>）→ <b class="k">デスクトップ用Webサイトを表示</b></li>
+    <li>左上の名前「無題のスプレッドシート」を「棚卸し（新）」などに変える</li>
+  </ol>
+</div>
+
+<div class="card">
+  <h2>3. コードを貼る</h2>
+  <ol>
+    <li>上のメニュー <b class="k">拡張機能</b> → <b class="k">Apps Script</b></li>
+    <li>開いた画面の「コード.gs」の中身を全部消して、コピーしたコードを貼り付ける</li>
+    <li>上の <b class="k">保存</b>（フロッピーの絵）を押す</li>
+  </ol>
+</div>
+
+<div class="card">
+  <h2>4. ウェブアプリとして公開する</h2>
+  <ol>
+    <li>右上の <b class="k">デプロイ</b> → <b class="k">新しいデプロイ</b></li>
+    <li>「種類の選択」の歯車 → <b class="k">ウェブアプリ</b></li>
+    <li>次のユーザーとして実行：<b class="k">自分</b>　アクセスできるユーザー：<b class="k">全員</b></li>
+    <li><b class="k">デプロイ</b> → <b class="k">アクセスを承認</b> → 自分のGoogleアカウントを選ぶ</li>
+    <li>「Googleで確認されていません」と出たら <b class="k">詳細</b> → <b class="k">（プロジェクト名）に移動</b> → <b class="k">許可</b><br><span class="sub">自分で作ったコードなので、この表示が出るのは普通です。差異表をメールで送る機能のために「メールの送信」の許可も求められます。</span></li>
+    <li>出てきた <b class="k">ウェブアプリのURL</b>（https://script.google.com/macros/s/…/exec）をコピー</li>
+  </ol>
+</div>
+
+<div class="card">
+  <h2>5. スキャン画面につなぐ</h2>
+  <ol>
+    <li>新しいスキャン画面を開く：<a href="./">こちら</a></li>
+    <li>最初の画面の「APIのURL」にさっきのURLを貼る</li>
+    <li>店舗のところで「＋ 新しい店舗を登録する」を選び、店舗名とPIN（数字4けた程度）、棚卸実施日を入れて「はじめる」</li>
+    <li>設定画面でムスビの在庫一覧CSVを取り込む（棚卸実施日はスタート画面で選んだ日になります）</li>
+  </ol>
+  <p class="sub">2台目以降のスマホも、同じURLを開き、同じ店舗・同じPIN・同じ棚卸実施日で入れば、数えた分が合算されます。</p>
+</div>
+</main>
+<script>
+const ta = document.getElementById('code'), msg = document.getElementById('msg');
+fetch('Code.gs', { cache: 'no-store' }).then(r => { if (!r.ok) throw new Error(); return r.text(); })
+  .then(t => { ta.value = t; })
+  .catch(() => { ta.placeholder = 'コードを読み込めませんでした。ページを開き直してください'; });
+document.getElementById('copy').onclick = () => {
+  if (!ta.value) { msg.textContent = 'まだ読み込み中です。少し待ってからもう一度押してください'; return; }
+  const done = () => { msg.textContent = 'コピーしました（' + ta.value.split('\n').length + '行）'; };
+  const fallback = () => { ta.focus(); ta.select(); ta.setSelectionRange(0, ta.value.length); try { document.execCommand('copy'); done(); } catch (e) { msg.textContent = '枠を長押ししてコピーしてください'; } };
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(ta.value).then(done, fallback); else fallback();
+};
+</script>
+</body>
+</html>
