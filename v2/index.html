@@ -303,6 +303,19 @@ input.flash{background:var(--main2);border-color:var(--main)}
     <input type="file" id="fileCsv" accept=".csv,text/csv,text/plain" class="hide">
     <div id="csvPreview"></div>
   </div>
+  <div class="card">
+    <h2>ヒートのコード表（MEDIS）の取り込み</h2>
+    <p class="sub" style="margin-top:0">ヒート・シート・瓶のバーコードは、在庫一覧のJAN（箱の番号）と番号が違います。MEDIS（一般財団法人 医療情報システム開発センター）が無料で公開しているコード表を取り込むと、ヒートをスキャンした瞬間に品名が出ます。箱の量（100錠・500gなど）もわかる分は一緒に入ります。在庫一覧CSVを取り込んだあとに行ってください。表は毎月新しくなるので、月に1回入れ替えると最新になります。</p>
+    <ol class="sub">
+      <li><a href="https://medhot.medd.jp/view_download" target="_blank" rel="noopener">MEDISの医薬品コード登録システムのダウンロード画面</a>を開く</li>
+      <li>「全件：調剤包装単位・販売包装単位・元梱包装単位コードファイル」のZIP（約1.6MB）をタップして保存する</li>
+      <li>下のボタンで、保存したファイルを選ぶ</li>
+    </ol>
+    <button class="btn wide line" id="btnMedis">コード表のファイルを選ぶ</button>
+    <input type="file" id="fileMedis" accept=".zip,.txt,.csv,application/zip,text/plain" class="hide">
+    <div id="medisInfo" class="sub" style="margin-top:6px"></div>
+    <p class="sub">出典：一般財団法人 医療情報システム開発センター（MEDIS） 医薬品コード登録システム。ファイルはこのスマホの中で読み、在庫一覧に合った品目のコードだけを保存します。</p>
+  </div>
   <div class="card" id="qrCard">
     <h2>棚番</h2>
     <div class="noprint">
@@ -867,7 +880,7 @@ $('#btnLogin').onclick = async () => {
 };
 async function loadMaster() {
   const r = await api('getMaster');
-  S.master = r.master; S.codes = r.codes || {}; S.names = r.names || {}; S.packs = r.packs || {}; S.keika = r.keika || {};
+  S.master = r.master; S.codes = Object.assign({}, medisLocal().codes, r.codes || {}); S.names = r.names || {}; S.packs = Object.assign({}, medisLocal().packs, r.packs || {}); S.keika = r.keika || {};
   S.shelves = r.shelves || []; S.session = r.session; S.started = r.started; S.state = r.state; S.confirmed = r.confirmed;
   if (r.date) S.date = r.date;
   S.nearMonths = r.nearMonths == null ? 6 : r.nearMonths; S.mail = r.mail || '';
@@ -1143,7 +1156,7 @@ function onCode(text) {
   paused = true;
   $('#camMsg').textContent = '在庫一覧にないバーコード：' + p.value;
   searchCtx = { code: p.value, exp: p.exp || '', lot: p.lot || '' };
-  openSearch('このバーコード（' + p.value + '）は在庫一覧のJANと違うため、初回だけ品目を選んでください。次からはスキャンだけで出ます。在庫一覧にない薬なら、下の「リストにない薬として登録」を押してください。', pick => {
+  openSearch((p.kind === 'gtin' && p.value[0] === '0' ? 'ヒートなどのバーコード' : 'このバーコード') + '（' + p.value + '）は在庫一覧のJANコードと番号が違うため、このコードだけ初回に品目を選んでください。選ぶと全部のスマホで覚え、次からはスキャンだけで品名が出ます。在庫一覧にない薬なら、下の「リストにない薬として登録」を押してください。', pick => {
     S.codes[p.value] = pick;
     api('learnCode', { code: p.value, yj: pick }).catch(() => {});
     showHit(pick, p);
@@ -1364,12 +1377,18 @@ $('#itOk').onclick = () => {
 /* ---------- 品名検索 ---------- */
 let searchCb = null, searchPreset = null, searchCtx = null;
 // 同じメーカー（JANの先頭7桁が同じ）の品目を候補にする
+// 在庫一覧のJANと違うコード（ヒートの調剤包装コードなど）の候補：同じメーカーの品目を、今の棚番にあるもの・番号が近いもの順に
 function companyCands(code) {
   const j13 = code.length === 14 ? code.slice(1) : code;
-  const pre = j13.slice(0, 7);
-  const seen = new Set(), out = [];
-  S.master.forEach(r => { const jan = normJan(r[7]); if (jan.slice(0, 7) === pre && !seen.has(r[0])) { seen.add(r[0]); out.push(r[0]); } });
-  return out;
+  const pre = j13.slice(0, 7), ref = Number(j13.slice(7, 12)) || 0;
+  const best = {};
+  S.master.forEach(r => {
+    const jan = normJan(r[7]);
+    if (jan.slice(0, 7) !== pre) return;
+    const d = Math.abs((Number(jan.slice(7, 12)) || 0) - ref) + (r[4] === S.shelf ? 0 : 1e6);
+    if (best[r[0]] === undefined || d < best[r[0]]) best[r[0]] = d;
+  });
+  return Object.keys(best).sort((x, y) => best[x] - best[y]);
 }
 function openSearch(msg, cb, initial, preset) {
   paused = true;
@@ -1416,6 +1435,143 @@ $('#btnSearch').onclick = () => {
   openSearch('品名の一部を入れて選んでください', yj => openItem(yj, '手入力', ''));
 };
 
+
+/* ---------- MEDISのコード表（調剤包装単位・販売包装単位・元梱包装単位コードファイル）の取り込み ----------
+   ヒート・シート・瓶のコード（調剤包装単位）は在庫一覧のJAN（販売包装＝箱）と番号が違うため、
+   MEDISが無料で公開している対応表で「ヒートのコード → 箱のコード → 在庫一覧の品目」をつなぎます。
+   ファイルはスマホの中で読み、在庫一覧に合った品目の分だけを保存します（表そのものは外に出しません）。 */
+const MEDIS_COL = { yakka: 8, form: 22, unitN: 23, unitU: 24, totN: 25, totU: 26, heat: 29, sale: 32, moto: 33, logi: 34 };
+async function medisUnzip(buf) {
+  const u8 = new Uint8Array(buf), dv = new DataView(buf);
+  let e = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { e = i; break; }
+  if (e < 0) throw new Error('ZIPファイルを開けませんでした');
+  const n = dv.getUint16(e + 10, true); let p = dv.getUint32(e + 16, true);
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) break;
+    const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+    const fnl = dv.getUint16(p + 28, true), exl = dv.getUint16(p + 30, true), cml = dv.getUint16(p + 32, true), lho = dv.getUint32(p + 42, true);
+    const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + fnl));
+    p += 46 + fnl + exl + cml;
+    if (!/\.(txt|csv)$/i.test(name)) continue;
+    const ds = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+    const data = u8.subarray(ds, ds + csize);
+    if (method === 0) return data;
+    if (method !== 8) throw new Error('このZIPの形式は開けません。TXTのほうを選んでください');
+    if (typeof DecompressionStream === 'undefined') throw new Error('このスマホではZIPを開けません。iOSを新しくするか、TXTのほうを選んでください');
+    const s = new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+    return new Uint8Array(await new Response(s).arrayBuffer());
+  }
+  throw new Error('ZIPの中にコード表（TXT）が見つかりませんでした');
+}
+function medisDecode(u8) {
+  let t = '';
+  try { t = new TextDecoder('shift_jis').decode(u8); } catch (e) { t = ''; }
+  const bad = s => (s.slice(0, 20000).match(/�/g) || []).length;
+  if (!t || bad(t) > 20) { const t2 = new TextDecoder('utf-8').decode(u8); if (!t || bad(t2) < bad(t)) t = t2; }
+  return t.replace(/^﻿/, '');
+}
+function medisSplit(line, tab) {
+  if (tab) return line.split('\t').map(s => s.replace(/^"|"$/g, '').trim());
+  const out = []; let cur = '', q = false;
+  for (let i = 0; i < line.length; i++) {
+    const ch = line[i];
+    if (q) { if (ch === '"') { if (line[i + 1] === '"') { cur += '"'; i++; } else q = false; } else cur += ch; }
+    else if (ch === '"') q = true;
+    else if (ch === ',') { out.push(cur.trim()); cur = ''; }
+    else cur += ch;
+  }
+  out.push(cur.trim());
+  return out;
+}
+const medisDigits = s => String(s || '').normalize('NFKC').replace(/\D/g, '');
+const medisUnit = s => String(s || '').normalize('NFKC').replace(/\s/g, '').toLowerCase();
+// 読んだコードを在庫一覧の品目（YJ）につなぐ（スキャンのときと同じ考え方）
+function medisYj(code, idx) {
+  if (code.length === 14) return (code[0] === '0' && idx.jan13[code.slice(1)]) || idx.core12[code.slice(1, 13)] || '';
+  if (code.length === 13) return idx.jan13[code] || idx.core12[code.slice(0, 12)] || '';
+  return '';
+}
+// テキスト全体 → 在庫一覧に合った分の { codes, packs, items, rows, matched }
+// 1回目：在庫一覧のJAN・薬価コードで直接つながる行を探す。2回目：同じヒートのコードを持つ別の箱（500錠箱など）にも広げる
+function medisBuild(text, idx, learned) {
+  const lines = text.split(/\r?\n/), C = MEDIS_COL;
+  const tab = (lines[0] || '').split('\t').length > (lines[0] || '').split(',').length;
+  const recs = [];
+  for (const line of lines) {
+    if (!line) continue;
+    const f = medisSplit(line, tab);
+    if (f.length < 33) continue;
+    const heat = medisDigits(f[C.heat]), sale = medisDigits(f[C.sale]), moto = medisDigits(f[C.moto]), logi = medisDigits(f[C.logi]);
+    if (heat.length !== 14 && sale.length !== 14) continue;
+    recs.push({ f, heat, sale, moto, logi, all: [sale, logi, heat, moto].filter(x => x.length === 13 || x.length === 14), yj: '' });
+  }
+  const via = {};
+  recs.forEach(r => {
+    for (const c of r.all) { r.yj = (learned && learned[c]) || medisYj(c, idx); if (r.yj) break; }
+    const yakka = String(r.f[C.yakka] || '').normalize('NFKC').trim();
+    if (!r.yj && yakka && idx.byYJ[yakka]) r.yj = yakka;
+    if (r.yj && !idx.byYJ[r.yj]) r.yj = '';
+    if (r.yj) r.all.forEach(c => { if (!via[c]) via[c] = r.yj; });
+  });
+  recs.forEach(r => { if (!r.yj) for (const c of r.all) if (via[c]) { r.yj = via[c]; break; } });
+  const codes = {}, packs = {}, packYj = {}, hit = new Set();
+  let matched = 0;
+  recs.forEach(({ f, heat, sale, moto, yj }) => {
+    if (!yj) return;
+    matched++; hit.add(yj);
+    const it = idx.byYJ[yj], unit = medisUnit(it.unit);
+    [heat, sale, moto].forEach(c => { if (c.length === 14 && !(learned && learned[c]) && medisYj(c, idx) !== yj) codes[c] = yj; });
+    const tot = Number(String(f[C.totN] || '').normalize('NFKC'));
+    if (sale.length === 14 && tot > 0 && unit && medisUnit(f[C.totU]) === unit) { packs[sale] = tot; packYj[sale] = yj; }
+    const one = Number(String(f[C.unitN] || '').normalize('NFKC'));
+    // ヒート・シート・分包だけ（瓶や粉・水剤は開けて使うので、量をそのまま数える）
+    const form = String(f[C.form] || '').normalize('NFKC').toUpperCase();
+    if (heat.length === 14 && one > 1 && unit && medisUnit(f[C.unitU]) === unit && /PTP|SP|シート|ヒート|分包/.test(form) && !/^(g|ml|mg)$/.test(unit)) { packs[heat] = one; packYj[heat] = yj; }
+  });
+  return { codes, packs, packYj, items: hit.size, rows: recs.length, matched };
+}
+function medisLocal() {
+  try { return { codes: JSON.parse(ls('medisCodes') || '{}'), packs: JSON.parse(ls('medisPacks') || '{}') }; }
+  catch (e) { return { codes: {}, packs: {} }; }
+}
+$('#btnMedis').onclick = () => {
+  if (!S.master || !S.master.length) return toast('先に在庫一覧CSVを取り込んでください');
+  $('#fileMedis').click();
+};
+$('#fileMedis').onchange = async e => {
+  const f = e.target.files[0]; e.target.value = '';
+  if (!f) return;
+  busy(true, 'コード表を読んでいます…');
+  try {
+    let u8 = new Uint8Array(await f.arrayBuffer());
+    if (u8[0] === 0x50 && u8[1] === 0x4b) u8 = await medisUnzip(u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength));
+    const r = medisBuild(medisDecode(u8), S.idx, S.codes);
+    if (!r.rows) { busy(false); return alert('このファイルはMEDISの「調剤包装単位・販売包装単位・元梱包装単位コードファイル」ではないようです。もう一つのファイル（販売名・調剤包装単位コードファイル）を選んでいないか確認してください。'); }
+    const codeList = Object.keys(r.codes).map(code => ({ code, yj: r.codes[code] }));
+    const packList = Object.keys(r.packs).filter(k => !S.packs[k]).map(key => ({ key, size: r.packs[key], unit: S.idx.byYJ[r.packYj[key]].unit }));
+    // このスマホに保存（次に開いたときも使う）
+    const loc = medisLocal();
+    Object.assign(loc.codes, r.codes); Object.assign(loc.packs, r.packs);
+    ls('medisCodes', JSON.stringify(loc.codes)); ls('medisPacks', JSON.stringify(loc.packs));
+    codeList.forEach(x => { if (!S.codes[x.code]) S.codes[x.code] = x.yj; });
+    packList.forEach(x => { S.packs[x.key] = x.size; });
+    // 全部のスマホで使えるように保存（古いサーバーのときは、このスマホだけ）
+    let shared = true;
+    busy(true, 'ほかのスマホでも使えるように保存しています…');
+    try {
+      for (let i = 0; i < codeList.length; i += 500) await api('learnCodes', { list: codeList.slice(i, i + 500) });
+      for (let i = 0; i < packList.length; i += 500) await api('setPack', { list: packList.slice(i, i + 500) });
+    } catch (err) { shared = false; }
+    busy(false);
+    const msg = 'コード表 ' + r.rows.toLocaleString() + '行を読み、在庫一覧の ' + r.items + '品目に合いました（在庫一覧は ' + Object.keys(S.idx.byYJ).length + '品目）。' +
+      'ヒート・箱のコード ' + codeList.length + '件、箱の量 ' + packList.length + '件を登録しました。' +
+      (shared ? '' : '\nサーバーが古いため、このスマホだけに入れました。ほかのスマホでも同じファイルを取り込んでください。');
+    $('#medisInfo').textContent = msg + '（' + new Date().toLocaleDateString('ja-JP') + '）';
+    ls('medisInfo', $('#medisInfo').textContent);
+    alert(msg);
+  } catch (err) { busy(false); alert('コード表を読めませんでした：' + err.message); }
+};
 
 /* ---------- レシート（iPhoneの「テキストをスキャン」で入れた文字を読む） ---------- */
 let R = null;
@@ -1713,6 +1869,7 @@ async function tryApi(action, d) {
     case 'recent': return { ok: true, list: TRY.counts.slice(-(d.limit || 200)).reverse() };
     case 'deleteCount': TRY.counts = TRY.counts.filter(c => c.id !== d.id); return { ok: true };
     case 'learnCode': if (d.code && d.yj) { codes[d.code] = d.yj; ls('tryCodes', JSON.stringify(codes)); } return { ok: true };
+    case 'learnCodes': (d.list || []).forEach(x => { if (x.code && x.yj) codes[x.code] = x.yj; }); ls('tryCodes', JSON.stringify(codes)); return { ok: true };
     case 'setPack': (d.list || []).forEach(x => { if (x.key && x.size > 0) packs[x.key] = Number(x.size); }); ls('tryPacks', JSON.stringify(packs)); return { ok: true };
     case 'setShelves': TRY.shelves = d.shelves || []; return { ok: true };
     case 'setSettings': if (d.nearMonths !== undefined) S.nearMonths = Number(d.nearMonths); return { ok: true };
@@ -1747,6 +1904,7 @@ $('#fileTry').onchange = async e => {
 function renderSetting() {
   $('#sessInfo').textContent = S.session ? '今の棚卸：棚卸日 ' + S.date + '（' + (S.state || '進行中') + '）／ ' + new Set(S.master.map(r => r[0])).size + '品目' : 'まだ棚卸は始まっていません';
   $('#inDate').value = S.date || '';
+  if (!$('#medisInfo').textContent) $('#medisInfo').textContent = ls('medisInfo') || '';
   $('#inShelves').value = S.shelves.join('\n');
   $('#inNear').value = S.nearMonths;
   $('#inMail').value = S.mail;

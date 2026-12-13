@@ -258,6 +258,19 @@ ACTIONS.learnCode = function (q) {
   append_('codes', [[code, yj, now_()]]);
   return { ok: true };
 };
+// まとめて覚える（MEDISのコード表から、ヒート・箱のコード → 在庫一覧の品目）
+ACTIONS.learnCodes = function (q) {
+  var list = q.list || [], r = rows_('codes'), idx = {};
+  r.forEach(function (x, i) { idx[x[0]] = i; });
+  var add = [];
+  list.forEach(function (x) {
+    var code = String(x.code || ''), yj = String(x.yj || '');
+    if (!code || !yj || idx[code] !== undefined) return; // 人が選んで覚えたコードは上書きしない
+    add.push([code, yj, now_()]); idx[code] = -1;
+  });
+  append_('codes', add);
+  return { ok: true, added: add.length };
+};
 ACTIONS.learnNames = function (q) {
   var list = q.list || [], r = rows_('names'), idx = {};
   r.forEach(function (x, i) { idx[x[0]] = i; });
