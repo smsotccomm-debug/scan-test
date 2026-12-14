@@ -123,6 +123,10 @@ input.flash{background:var(--main2);border-color:var(--main)}
 .hitchips .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
 .hitchips .btn{min-height:40px;padding:6px 10px;font-size:14px}
 .hq.plain #hitTimes,.hq.plain #hitSize{display:none}
+
+.hq.plain #hitMinus,.hq.plain #hitPlus{display:none}
+.hq.plain input.num{flex:1;width:auto;min-width:0;font-size:26px;padding:12px 10px;text-align:right}
+.hq.plain input.num::placeholder{font-size:15px;font-weight:400}
 </style>
 </head>
 <body>
@@ -561,15 +565,41 @@ function parseKeikaDate(v) {
 }
 
 // 品名 → YJコード（完全一致・学習済み・似ている候補）
+// スマホの文字読み取りでよく起きる取り違えを直す（品名の照合用）
+function fixOcrName(s) {
+  let t = String(s || '').normalize('NFKC').replace(/\s+/g, '');
+  // 先頭の「[錠]」などとその前のゴミ（「上[錠]」「*[錠]」「【錠|」）を外す
+  t = t.replace(/^.{0,3}?[\[［【〔(（][^\]］】〕)）|]{1,3}[\]］】〕)）|]/, '');
+  t = t.replace(/^[^ァ-ヶーぁ-ゖ一-龠A-Za-z0-9]+/, '');
+  // 数字まわり：O/o→0、S→5、l/I→1
+  for (let i = 0; i < 3; i++) t = t.replace(/(\d)[Oo○〇](?=[\dmμ.])/g, '$10').replace(/(\d)[Oo○〇]$/, '$10').replace(/(\d)S(?=[\dm])/g, '$15').replace(/(\d)[lI](?=[\dm])/g, '$11');
+  t = t.replace(/(\d)\s*(?:meg|mag|rng|mgs|nmg|mq)/g, '$1mg');
+  // 「錠」の読み違い（数字の直前だけ直す）
+  t = t.replace(/[鐘鍵角印鉛錦鋼銃細](?=\d)/g, m => (m === '細' && /細粒/.test(t)) ? m : '錠');
+  return t;
+}
 function matchName(raw, idx, learned) {
-  const n = normName(stripToken(raw));
+  const n0 = normName(stripToken(raw));
+  if (n0 && learned && learned[n0] && idx.byYJ[learned[n0]]) return { n: n0, yj: learned[n0], how: 'learned', cands: [] };
+  if (n0 && idx.nameIdx[n0]) return { n: n0, yj: idx.nameIdx[n0], how: 'exact', cands: [] };
+  const n = normName(fixOcrName(raw));
   if (!n) return { n, yj: '', how: 'none', cands: [] };
   if (learned && learned[n] && idx.byYJ[learned[n]]) return { n, yj: learned[n], how: 'learned', cands: [] };
   if (idx.nameIdx[n]) return { n, yj: idx.nameIdx[n], how: 'exact', cands: [] };
   const bg = bigrams(n);
-  const sc = idx.list.map(x => ({ yj: x.yj, s: dice(bg, x.bg) })).sort((a, b) => b.s - a.s).slice(0, 5);
+  // 読み取りの後ろにゴミが付いても合うように、品名と同じ長さで切った分とも比べる
+  // 濁点・半濁点の読み違い（ビ／ピ、バ／パ）は区別せずに比べる
+  const loose = t => t.normalize('NFD').replace(/[\u3099\u309A]/g, '').normalize('NFC');
+  const nl = loose(n), bgl = bigrams(nl);
+  const sc = idx.list.map(x => {
+    const xl = x.nl || (x.nl = loose(x.n)), xbg = x.bgl || (x.bgl = bigrams(xl));
+    let s = Math.max(dice(bg, x.bg), dice(bgl, xbg));
+    if (nl.length > xl.length) s = Math.max(s, dice(bigrams(nl.slice(0, xl.length)), xbg) - 0.02);
+    if (nl.startsWith(xl)) s = Math.max(s, 0.99);
+    return { yj: x.yj, s };
+  }).sort((a, b) => b.s - a.s).slice(0, 5);
   const top = sc[0], second = sc[1] || { s: 0 };
-  if (top && top.s >= 0.8 && top.s - second.s >= 0.05) return { n, yj: top.yj, how: 'fuzzy', score: top.s, cands: sc };
+  if (top && ((top.s >= 0.8 && top.s - second.s >= 0.05) || (top.s >= 0.7 && top.s - second.s >= 0.15))) return { n, yj: top.yj, how: 'fuzzy', score: top.s, cands: sc };
   return { n, yj: '', how: 'none', cands: sc };
 }
 // Cコレクト2のレシートの文字 → 品目と数量
@@ -597,16 +627,21 @@ function parseReceipt(text) {
     }
     if (/^ID[:：]?/i.test(flat) || /薬品名/.test(flat) || /秤量値/.test(flat)) { inBody = true; continue; }
     if (/^[-ー_=]{5,}$/.test(flat)) continue;
-    const q = flat.match(qtyRe);
+    // 数字だけの行（読み違いの O→0、I・l・|→1、S→5 を直す）
+    const qflat = /^[0-9OoIl|S.]{1,6}補?$/.test(flat) && /\d/.test(flat) ? flat.replace(/[Oo]/g, '0').replace(/[Il|]/g, '1').replace(/S/g, '5') : flat;
+    const q = qflat.match(qtyRe);
     if (q) {
       // 前の品名にまだ数量が無いとき＝品名が先にまとめて並んでいる
-      const stacked = out.items.some(x => x.qty == null);
-      if (cur && cur.qty == null && !stacked) { cur.qty = Number(q[1]); cur.ho = !!q[2]; push(); }
+      const stacked = out.items.some(x => x.qty == null && !x.unsure);
+      // 文字を数字に直した行は自信がないので、数量は空けて手で入れてもらう
+      if (cur && cur.qty == null && !stacked) { const sure = qflat === flat || qflat.length <= 3; cur.qty = sure ? Number(q[1]) : null; cur.unsure = !sure; cur.ho = !!q[2]; push(); }
       else { push(); orphans.push({ qty: Number(q[1]), ho: !!q[2] }); }
       continue;
     }
     // 名前と数量が同じ行にくっついた場合
-    const tail = ln.match(/^(.*[^\d.\s])\s+(\d+(?:\.\d+)?)\s*(補)?$/);
+    let tail = ln.match(/^(.*[^\d.\s])\s+(\d+(?:\.\d+)?)\s*(補)?$/);
+    // 品名のすぐ後ろに数量がくっついて読まれた場合（例：ミヤBM錠IO05補）
+    if (!tail) { const t2 = flat.match(/^(.*(?:錠|mg|g|」|mL|ml))([0-9OoIl]{2,4})(補)$/); if (t2 && /\d/.test(t2[2])) tail = [flat, t2[1], /^\d+$/.test(t2[2]) ? t2[2] : '', t2[3]]; }
     const startsToken = tokenRe.test(ln);
     const looksDrug = drugLike.test(ln);
     if (startsToken || (!cur && (inBody || looksDrug) && looksDrug)) {
@@ -615,14 +650,14 @@ function parseReceipt(text) {
     }
     if (!cur) continue;
     let body = ln, qv = null, ho = false;
-    if (tail && looksDrug) { body = tail[1]; qv = Number(tail[2]); ho = !!tail[3]; }
+    if (tail && looksDrug) { body = tail[1]; qv = tail[2] === '' ? null : Number(tail[2]); ho = !!tail[3]; }
     cur.raw += (cur.raw ? ' ' : '') + ln;
     cur.name += stripToken(body).replace(/\s+/g, '');
     if (qv != null) { cur.qty = qv; cur.ho = ho; push(); }
   }
   push();
   // 品名だけが先に並び、数量が後でまとめて出た場合は、上から順に組み合わせる
-  const noQty = out.items.filter(x => x.qty == null);
+  const noQty = out.items.filter(x => x.qty == null && !x.unsure);
   if (noQty.length && orphans.length) {
     const tail = orphans.slice(-noQty.length);
     if (tail.length === noQty.length) noQty.forEach((x, i) => { x.qty = tail[i].qty; x.ho = tail[i].ho; });
@@ -1075,14 +1110,14 @@ $('#filePhoto').onchange = async e => {
 };
 
 /* ---------- 画像の読み込み ---------- */
-function fileToCanvas(file, maxSide) {
+function fileToCanvas(file, maxSide, up) {
   return new Promise((ok, ng) => {
     const url = URL.createObjectURL(file), img = new Image();
     img.onload = () => {
-      const sc = Math.min(1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
+      const sc = Math.min(up ? 1.8 : 1, maxSide / Math.max(img.naturalWidth, img.naturalHeight));
       const c = document.createElement('canvas');
       c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
-      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      const g = c.getContext('2d'); g.imageSmoothingQuality = 'high'; g.drawImage(img, 0, 0, c.width, c.height);
       URL.revokeObjectURL(url); ok(c);
     };
     img.onerror = () => { URL.revokeObjectURL(url); ng(new Error('画像を開けませんでした')); };
@@ -1157,6 +1192,14 @@ function onCode(text) {
   if (yj) return showHit(yj, p);
   paused = true;
   $('#camMsg').textContent = '在庫一覧にないバーコード：' + p.value;
+  const mn = medisName(p.value);
+  if (mn) {
+    // 在庫一覧にはないが、コード表で品名がわかる → 品名を入れた「リストにない薬」を開く
+    $('#camMsg').textContent = '在庫一覧にない薬：' + mn;
+    openOff(p.value, mn, p.exp || '', p.lot || '');
+    $('#itInfo').innerHTML = 'バーコード：' + esc(p.value) + '<br>コード表（MEDIS）の品名です。在庫一覧にない薬として差異表に出ます。在庫一覧にあるはずの薬なら「やめる」を押し、品名で探して選んでください。';
+    return;
+  }
   searchCtx = { code: p.value, exp: p.exp || '', lot: p.lot || '' };
   openSearch((ls('medisInfo') ? '' : '【設定で「ヒートのコード表（MEDIS）」を取り込むと、選ばずに品名が出るようになります】') + (p.kind === 'gtin' && p.value[0] === '0' ? 'ヒートなどのバーコード' : 'このバーコード') + '（' + p.value + '）は在庫一覧のJANコードと番号が違うため、このコードだけ初回に品目を選んでください。選ぶと全部のスマホで覚え、次からはスキャンだけで品名が出ます。在庫一覧にない薬なら、下の「リストにない薬として登録」を押してください。', pick => {
     S.codes[p.value] = pick;
@@ -1224,7 +1267,8 @@ function showHit(yj, p) {
     '<br><span class="sub">読んだコード：' + esc(kindTxt) + '　' + esc(p.value) + '</span>' +
     (!pk.box && !p.exp ? '<br><span class="sub">ヒートなどのコードには有効期限が入っていません。期限は箱で読むか、下で手入力できます。</span>' : '');
   $('#hitLabel').textContent = pk.label;
-  $('#hitN').value = '1';
+  $('#hitN').value = pk.plain ? '' : '1';
+  $('#hitN').placeholder = pk.plain ? 'ここをタップして数字を入力' : '';
   $('#hitSize').value = pk.size;
   $('#hitUnit1').textContent = it.unit; $('#hitUnit2').textContent = it.unit; $('#hitUnit').textContent = it.unit;
   $('#hitSize').classList.remove('need');
@@ -1250,6 +1294,8 @@ function calcHit() {
   $('#hitTotal').textContent = pend ? (v.loose ? fmt(v.loose) + ' ＋ ' : '') + fmt(v.n) + '箱分（量はあとで）' : fmt(v.total);
 }
 ['hitN', 'hitSize', 'hitLoose'].forEach(id => $('#' + id).oninput = calcHit);
+// 数字の欄をタップしたら中身を選んだ状態にして、テンキーでそのまま打ち直せるようにする
+['hitN', 'hitSize', 'hitLoose'].forEach(id => $('#' + id).addEventListener('focus', e => setTimeout(() => { try { e.target.select(); } catch (err) {} }, 0)));
 $('#hitMinus').onclick = () => { $('#hitN').value = Math.max(0, (Number($('#hitN').value) || 0) - 1); calcHit(); };
 $('#hitPlus').onclick = () => { $('#hitN').value = (Number($('#hitN').value) || 0) + 1; calcHit(); };
 function closeHit() { $('#hit').classList.add('hide'); hitCtx = null; paused = false; lastAt = Date.now(); $('#camMsg').textContent = '枠の中にバーコードを写してください'; }
@@ -1337,7 +1383,7 @@ function openOff(code, name, exp, lot) {
   closeSearch();
   openItem('', '手入力', code, exp, lot);
   $('#itOffName').value = name || '';
-  setTimeout(() => $('#itOffName').focus(), 80);
+  setTimeout(() => $(name ? '#qLoose' : '#itOffName').focus(), 80);
 }
 function itemValues() {
   const it = itemCtx.it, v = id => { const e = $('#' + id); return e && e.value !== '' ? Number(e.value) : null; };
@@ -1545,7 +1591,30 @@ function medisBuild(text, idx, learned) {
     const form = String(f[C.form] || '').normalize('NFKC').toUpperCase();
     if (heat.length === 14 && one > 1 && unit && medisUnit(f[C.unitU]) === unit && /PTP|SP|シート|ヒート|分包/.test(form) && !/^(g|ml|mg)$/.test(unit)) { packs[heat] = one; packYj[heat] = yj; }
   });
-  return { codes, packs, packYj, items: hit.size, yjs: [...hit], rows: recs.length, matched, lines: lines.length, cols, tab };
+  // 在庫一覧にない薬でも品名を出せるように、コード表の全コード → 販売名 を持っておく
+  const all = { names: [], map: {} }, nameAt = {};
+  recs.forEach(({ f, pos, all: cs }) => {
+    let nm = pos ? String(f[3] || '').trim() : '';
+    if (!nm) nm = (f.find(x => { const v = String(x).normalize('NFKC').trim(); return v && !/^[\d\s.\-\/]+$/.test(v) && !/^\d{7}[A-Z][0-9A-Z]{4}$/i.test(v); }) || '').trim();
+    if (!nm) return;
+    let i = nameAt[nm]; if (i == null) { i = nameAt[nm] = all.names.length; all.names.push(nm); }
+    cs.forEach(c => { if (c.length === 14 && all.map[c] == null) all.map[c] = i; });
+  });
+  return { codes, packs, packYj, items: hit.size, yjs: [...hit], rows: recs.length, matched, lines: lines.length, cols, tab, all };
+}
+// コード表の全コードの品名は大きいので、スマホのIndexedDBに置く
+function idbOpen() {
+  return new Promise((ok, ng) => { const q = indexedDB.open('tana-v2', 1); q.onupgradeneeded = () => q.result.createObjectStore('kv'); q.onsuccess = () => ok(q.result); q.onerror = () => ng(q.error); });
+}
+async function idbSet(k, v) { const db = await idbOpen(); return new Promise((ok, ng) => { const t = db.transaction('kv', 'readwrite'); t.objectStore('kv').put(v, k); t.oncomplete = () => ok(); t.onerror = () => ng(t.error); }); }
+async function idbGet(k) { const db = await idbOpen(); return new Promise((ok, ng) => { const q = db.transaction('kv').objectStore('kv').get(k); q.onsuccess = () => ok(q.result); q.onerror = () => ng(q.error); }); }
+if (typeof S !== "undefined") S.medisAll = null;
+if (typeof indexedDB !== "undefined") try { idbGet('medisAll').then(v => { if (v && v.map) S.medisAll = v; }).catch(() => {}); } catch (e) {}
+// バーコード → コード表の販売名（在庫一覧にない薬のとき）
+function medisName(v) {
+  const a = S.medisAll; if (!a || !v) return '';
+  const i = a.map[v.length === 13 ? '0' + v : v];
+  return i == null ? '' : a.names[i] || '';
 }
 function medisLocal() {
   try { return { codes: JSON.parse(ls('medisCodes') || '{}'), packs: JSON.parse(ls('medisPacks') || '{}') }; }
@@ -1570,6 +1639,8 @@ $('#fileMedis').onchange = async e => {
     const loc = medisLocal();
     Object.assign(loc.codes, r.codes); Object.assign(loc.packs, r.packs);
     ls('medisCodes', JSON.stringify(loc.codes)); ls('medisPacks', JSON.stringify(loc.packs));
+    S.medisAll = r.all;
+    try { await idbSet('medisAll', r.all); } catch (err) {}
     codeList.forEach(x => { if (!S.codes[x.code]) S.codes[x.code] = x.yj; });
     packList.forEach(x => { S.packs[x.key] = x.size; });
     // 全部のスマホで使えるように保存（古いサーバーのときは、このスマホだけ）
@@ -1640,7 +1711,9 @@ $('#fileReceipt').onchange = async e => {
       how = 'phone';
       busy(true, 'スマホの中で文字を読み取っています…');
       const w = await getOcr();
-      text = (await w.recognize(toGray(c))).data.text;
+      // スマホで読むときは大きめに拡大してから読む（小さい数字の読み違いが減る）
+      const big = await fileToCanvas(f, 3200, true);
+      text = (await w.recognize(toGray(big))).data.text;
     }
     busy(false);
     const n = receiptFromText(text, barNo, how);
