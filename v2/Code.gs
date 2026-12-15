@@ -256,23 +256,60 @@ ACTIONS.ocr = function (q) {
   var img = String(q.image || '');
   if (!img) throw new Error('写真がありません');
   var blob = Utilities.newBlob(Utilities.base64Decode(img), 'image/jpeg', 'receipt.jpg');
+  return { ok: true, text: ocrBlob_(blob) };
+};
+// 写真の文字をGoogleドライブで読み取る（読んだ後の文書はすぐ消します）
+function ocrBlob_(blob) {
+  var name = 'tana_receipt_' + Date.now(), id = '';
+  try {
+    if (typeof Drive !== 'undefined' && Drive.Files && Drive.Files.create) {
+      // 「サービス」で追加したDrive API（v3）を使う
+      id = Drive.Files.create({ name: name, mimeType: 'application/vnd.google-apps.document' }, blob, { ocrLanguage: 'ja', fields: 'id' }).id;
+    } else if (typeof Drive !== 'undefined' && Drive.Files && Drive.Files.insert) {
+      // Drive API（v2）を追加した場合
+      id = Drive.Files.insert({ title: name, mimeType: 'application/vnd.google-apps.document' }, blob, { ocr: true, ocrLanguage: 'ja' }).id;
+    } else {
+      id = ocrUploadRest_(blob, name);
+    }
+  } catch (err) {
+    throw new Error('ドライブで読み取れませんでした：' + errText_(err));
+  }
+  try {
+    return DocumentApp.openById(id).getBody().getText();
+  } finally {
+    try { DriveApp.getFileById(id).setTrashed(true); } catch (e) {}
+  }
+}
+function ocrUploadRest_(blob, name) {
   var token = ScriptApp.getOAuthToken();
   var boundary = 'tana' + Date.now();
-  var meta = JSON.stringify({ name: 'tana_receipt_' + Date.now(), mimeType: 'application/vnd.google-apps.document' });
+  var meta = JSON.stringify({ name: name, mimeType: 'application/vnd.google-apps.document' });
   var body = Utilities.newBlob('--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + meta + '\r\n--' + boundary + '\r\nContent-Type: image/jpeg\r\n\r\n').getBytes()
     .concat(blob.getBytes()).concat(Utilities.newBlob('\r\n--' + boundary + '--').getBytes());
   var res = UrlFetchApp.fetch('https://www.googleapis.com/upload/drive/v3/files?uploadType=multipart&ocrLanguage=ja&fields=id', {
     method: 'post', contentType: 'multipart/related; boundary=' + boundary, payload: body,
     headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
-  if (res.getResponseCode() >= 300) throw new Error('ドライブで読み取れませんでした（' + res.getResponseCode() + '）');
-  var id = JSON.parse(res.getContentText()).id;
+  if (res.getResponseCode() >= 300) throw new Error('（' + res.getResponseCode() + '）' + googleWhy_(res.getContentText()));
+  return JSON.parse(res.getContentText()).id;
+}
+// Googleが返した断りの理由（reason と message）を取り出す
+function googleWhy_(t) {
   try {
-    var t = UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id + '/export?mimeType=text/plain', { headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
-    return { ok: true, text: t.getContentText('UTF-8') };
-  } finally {
-    UrlFetchApp.fetch('https://www.googleapis.com/drive/v3/files/' + id, { method: 'delete', headers: { Authorization: 'Bearer ' + token }, muteHttpExceptions: true });
+    var e = JSON.parse(t).error, r = (e.errors && e.errors[0] && e.errors[0].reason) || e.status || '';
+    return (r ? r + '：' : '') + (e.message || '');
+  } catch (x) { return String(t || '').slice(0, 300); }
+}
+function errText_(err) { return String(err && err.message || err).slice(0, 400); }
+// GASエディタで「testDrive」を選んで実行すると、ドライブの読み取りを試して結果をログに出します
+function testDrive() {
+  var blob = UrlFetchApp.fetch('https://www.google.com/images/branding/googlelogo/2x/googlelogo_color_272x92dp.png').getBlob().setName('test.png');
+  try {
+    var t = ocrBlob_(blob);
+    Logger.log('OK：ドライブで読み取れました（読んだ文字：' + t.trim().slice(0, 50) + '）');
+  } catch (err) {
+    Logger.log('NG：' + errText_(err));
   }
-};
+}
 // ドライブを使う許可（このままにしておいてください）
 function needDrive_() { DriveApp.getRootFolder(); }
 
