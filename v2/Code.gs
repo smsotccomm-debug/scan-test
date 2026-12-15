@@ -250,6 +250,55 @@ ACTIONS.deleteCount = function (q, st) {
   throw new Error('取り消す記録が見つかりません');
 };
 
+// ===== 数え直し（差異表から、1つの薬の記録を数え直した数に置き換える） =====
+// その薬（YJ）の、取り消していない記録をすべて返す（件数の上限なし）
+ACTIONS.itemCounts = function (q, st) {
+  var sess = currentSession_(st.row[0], q.date);
+  if (!sess) throw new Error('まだ棚卸が始まっていません');
+  var yj = String(q.yj || '');
+  if (!yj) throw new Error('薬が指定されていません');
+  var list = rows_('counts').filter(function (r) { return r[C.sess] === sess.id && !r[C.cancel] && r[C.yj] === yj; }).map(countObj_);
+  return { ok: true, list: list, state: sess.state };
+};
+// 棚番ごとに、前の記録を取り消して、数え直した数の記録1件にする
+// q.groups = [{ shelf: '棚番', cancelIds: ['前の記録のID', ...], entry: { id, qty, ... } }]
+// ほかのスマホでその棚番の記録が増えたり消えたりしていたら、何もせずに知らせる
+ACTIONS.replaceCounts = function (q, st) {
+  var store = st.row[0], sess = currentSession_(store, q.date);
+  needOpen_(sess);
+  var yj = String(q.yj || ''), groups = q.groups || [];
+  if (!yj || !groups.length) throw new Error('置き換える内容がありません');
+  var all = rows_('counts'), have = {}, now = {};
+  all.forEach(function (r, i) {
+    if (r[C.sess] !== sess.id) return;
+    have[r[C.id]] = 1;
+    if (r[C.cancel] || r[C.yj] !== yj) return;
+    var s = r[C.shelf] || '';
+    (now[s] = now[s] || []).push({ id: r[C.id], i: i });
+  });
+  // 同じ置き換えがもう届いている（通信のやり直し）ときは、そのまま成功にする
+  if (groups.every(function (g) { return g.entry && have[g.entry.id]; })) return { ok: true, already: true };
+  groups.forEach(function (g) {
+    var cur = (now[g.shelf || ''] || []).map(function (x) { return x.id; }).sort().join(',');
+    var want = (g.cancelIds || []).slice().sort().join(',');
+    if (cur !== want) throw new Error('ほかのスマホで、この薬の「' + (g.shelf || '棚番なし') + '」の記録が変わりました。閉じて、もう一度差異表から開いてください');
+  });
+  var t = now_(), sh = sheet_('counts'), add = [], canceled = 0;
+  groups.forEach(function (g) {
+    (now[g.shelf || ''] || []).forEach(function (x) { sh.getRange(x.i + 2, C.cancel + 1).setNumberFormat('@').setValue(t); canceled++; });
+    var e = g.entry;
+    if (!e || !e.id) return;
+    var r = new Array(SHEETS.counts[1].length).fill('');
+    r[C.id] = e.id; r[C.sess] = sess.id; r[C.store] = store; r[C.time] = t; r[C.staff] = e.staff || '';
+    r[C.yj] = yj; r[C.name] = e.name || ''; r[C.qty] = Number(e.qty) || 0; r[C.loose] = Number(e.qty) || 0;
+    r[C.shelf] = g.shelf || ''; r[C.method] = e.method || '数え直し'; r[C.code] = e.code || '';
+    r[C.exp] = e.exp || ''; r[C.lot] = e.lot || '';
+    add.push(r);
+  });
+  append_('counts', add);
+  return { ok: true, canceled: canceled, added: add.length };
+};
+
 // レシートの写真の文字を読む（前の版と同じく、Googleドライブの文字読み取りを使う）
 // 写真は一時的にドライブに置いて文字にしたら、すぐ削除します
 ACTIONS.ocr = function (q) {

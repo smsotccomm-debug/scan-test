@@ -127,6 +127,20 @@ input.flash{background:var(--main2);border-color:var(--main)}
 .hq.plain #hitMinus,.hq.plain #hitPlus{display:none}
 .hq.plain input.num{flex:1;width:auto;min-width:0;font-size:26px;padding:12px 10px;text-align:right}
 .hq.plain input.num::placeholder{font-size:15px;font-weight:400}
+table.rep tr.tap td:first-child{color:var(--main)}
+table.rep tr.tap{cursor:pointer}
+table.rep tr.tap:active{background:var(--main2)}
+.fxg{border:1.5px solid var(--line);border-radius:10px;padding:10px;margin-bottom:8px}
+.fxg.chg{border-color:var(--main);background:#f3faf8}
+.fxg .hd{display:flex;justify-content:space-between;gap:8px;align-items:center;font-weight:700}
+.fxg ul{list-style:none;margin:6px 0;padding:0;font-size:13px;color:var(--sub)}
+.fxg ul li{padding:3px 0;border-bottom:1px dashed var(--line)}
+.fxg ul li:last-child{border-bottom:0}
+.fxg .in2{display:flex;align-items:center;gap:6px;margin-top:6px}
+.fxg .in2 input{flex:1;font-size:24px;text-align:right;font-weight:700;padding:8px 10px}
+.fxnote{font-size:13px;border-radius:8px;padding:6px 8px;margin-top:6px}
+.fxnote.warn{background:var(--warnbg);color:var(--warn)}
+.fxnote.ng{background:var(--ngbg);color:var(--ng)}
 </style>
 </head>
 <body>
@@ -288,6 +302,7 @@ input.flash{background:var(--main2);border-color:var(--main)}
       <button class="btn line sm" id="btnCsvRep">差異表CSV</button>
       <button class="btn line sm" id="btnCsvDet">明細CSV</button>
     </div>
+    <p class="sub" style="margin:0 0 6px">品名が緑の行を押すと、その薬の記録を見て、数え直した数に置き換えられます。</p>
     <div style="overflow-x:auto"><table class="rep" id="repTable"></table></div>
   </div>
   <div class="card hide" id="sendCard">
@@ -416,6 +431,25 @@ input.flash{background:var(--main2);border-color:var(--main)}
   </div>
 </div></div>
 <input type="file" id="pillFile" accept="image/*" capture="environment" class="hide">
+
+<!-- 数え直しシート（差異表の行を押すと開く） -->
+<div class="sheet" id="fixSheet"><div class="in">
+  <div class="sub">数え直した数に置き換える</div>
+  <div class="iname" id="fxName"></div>
+  <div class="sub" id="fxInfo"></div>
+  <div id="fxMsg"></div>
+  <div id="fxGroups" style="margin-top:10px"></div>
+  <div class="qrow" id="fxAddRow">
+    <select class="t" id="fxAddSel" style="flex:1"></select>
+    <button class="btn line sm" id="fxAddBtn">この棚番を足す</button>
+  </div>
+  <div class="total">置き換えたあとの実数 <b id="fxTotal">0</b> <span id="fxUnit"></span><br><span class="sub" id="fxDiff"></span></div>
+  <p class="sub">数を変えた棚番だけ、前の記録を取り消して、入れた数の記録1件に置き換えます。数を変えていない棚番はそのままです。</p>
+  <div class="btns" style="margin-top:8px">
+    <button class="btn gray" id="fxCancel">閉じる</button>
+    <button class="btn" id="fxOk">置き換える</button>
+  </div>
+</div></div>
 
 <!-- 検索シート -->
 <div class="sheet" id="searchSheet"><div class="in">
@@ -1890,6 +1924,7 @@ $('#btnReport').onclick = async () => {
 };
 $('#repFilter').onchange = renderReport;
 const yen = n => Math.round(n).toLocaleString('ja-JP');
+const fixTr = x => x.yj && S.idx && S.idx.byYJ[x.yj] ? ' class="tap" data-yj="' + esc(x.yj) + '"' : '';
 function renderReport() {
   if (!REP) return;
   const s = REP.summary;
@@ -1908,27 +1943,28 @@ function renderReport() {
     rows = REP.offList.map(x => '<tr>' + td(esc(x.name) + sub(esc(x.code || '') + (x.staff ? '　' + esc(x.staff) : ''))) + td(esc(x.shelf || '—')) + td(fmt(x.qty)) + '</tr>');
   } else if (f === 'shelf') {
     head = ['品名', '数えた棚', '置き場', '数量'];
-    rows = REP.wrongShelf.map(x => '<tr>' + td(esc(x.name) + sub(esc(x.yj))) + td(esc(x.shelf)) + td(esc(x.places)) + td(fmt(x.qty) + esc(x.unit)) + '</tr>');
+    rows = REP.wrongShelf.map(x => '<tr' + fixTr(x) + '>' + td(esc(x.name) + sub(esc(x.yj))) + td(esc(x.shelf)) + td(esc(x.places)) + td(fmt(x.qty) + esc(x.unit)) + '</tr>');
   } else if (f === 'expiry') {
     head = ['品名', '有効期限', '状態', '数量'];
-    rows = REP.expiry.map(x => '<tr>' + td(esc(x.name) + sub(esc(x.shelf || '') + (x.lot ? '　ロット ' + esc(x.lot) : ''))) + td(esc(x.exp)) + td(esc(x.status), x.status === '期限切れ' ? 'm' : '') + td(fmt(x.qty) + esc(x.unit)) + '</tr>');
+    rows = REP.expiry.map(x => '<tr' + fixTr(x) + '>' + td(esc(x.name) + sub(esc(x.shelf || '') + (x.lot ? '　ロット ' + esc(x.lot) : ''))) + td(esc(x.exp)) + td(esc(x.status), x.status === '期限切れ' ? 'm' : '') + td(fmt(x.qty) + esc(x.unit)) + '</tr>');
   } else if (f === 'pend') {
     head = ['品名', '棚番', '箱数'];
-    rows = REP.boxPending.map(x => '<tr>' + td(esc(x.name) + sub(esc(x.code))) + td(esc(x.shelf || '—')) + td(fmt(x.boxes) + '箱') + '</tr>');
+    rows = REP.boxPending.map(x => '<tr' + fixTr(x) + '>' + td(esc(x.name) + sub(esc(x.code))) + td(esc(x.shelf || '—')) + td(fmt(x.boxes) + '箱') + '</tr>');
   } else if (f === 'keika') {
     head = ['品名', '経過措置', '状態', '実数'];
-    rows = REP.keikaList.map(x => '<tr>' + td(esc(x.name) + sub(esc(x.yj))) + td(esc(x.keika)) + td(esc(x.status), x.status === '経過措置切れ' ? 'm' : '') + td(fmt(x.count) + esc(x.unit)) + '</tr>');
+    rows = REP.keikaList.map(x => '<tr' + fixTr(x) + '>' + td(esc(x.name) + sub(esc(x.yj))) + td(esc(x.keika)) + td(esc(x.status), x.status === '経過措置切れ' ? 'm' : '') + td(fmt(x.count) + esc(x.unit)) + '</tr>');
   } else {
     head = ['品名', '理論', '実数', '差異', '金額'];
     let l = L.filter(x => f === 'all' ? true : f === 'zero' ? x.count === 0 && x.theory !== 0 : f === 'exp' ? (x.expired || x.ret) : x.diff !== 0);
     l = l.slice().sort((a, b) => Math.abs(b.amount) - Math.abs(a.amount));
-    rows = l.map(x => '<tr>' + td(esc(x.name) + sub(esc(x.yj) + (x.expired ? '　期限切れ ' + fmt(x.expired) : '') + (x.ret ? '　返品予定 ' + fmt(x.ret) : ''))) +
+    rows = l.map(x => '<tr' + fixTr(x) + '>' + td(esc(x.name) + sub(esc(x.yj) + (x.expired ? '　期限切れ ' + fmt(x.expired) : '') + (x.ret ? '　返品予定 ' + fmt(x.ret) : ''))) +
       td(fmt(x.theory)) + td(fmt(x.count)) + td((x.diff > 0 ? '+' : '') + fmt(x.diff), x.diff < 0 ? 'm' : x.diff > 0 ? 'p' : '') + td(yen(x.amount)) + '</tr>');
   }
   const n = rows.length;
   $('#repTable').innerHTML = '<tr>' + head.map(h => '<th>' + h + '</th>').join('') + '</tr>' + rows.slice(0, 400).join('') +
     (n > 400 ? '<tr><td colspan="' + head.length + '" class="sub">先頭400件を表示（CSVには全件入ります）</td></tr>' : '') +
     (n ? '' : '<tr><td colspan="' + head.length + '" class="sub">該当なし</td></tr>');
+  $$('#repTable tr[data-yj]').forEach(tr => tr.onclick = () => openFix(tr.dataset.yj));
   renderSend();
 }
 function csvCell(v) { const s = String(v == null ? '' : v); return /[",\r\n]/.test(s) ? '"' + s.replace(/"/g, '""') + '"' : s; }
@@ -1961,6 +1997,170 @@ $('#btnSend').onclick = async () => {
   busy(true, '送っています…');
   try { const r = await api('confirmSend', { staff: S.staff }); await loadMaster(); busy(false); toast('送りました：' + r.sentTo, 3500); renderSend(); }
   catch (e) { busy(false); alert(e.message); }
+};
+
+/* ---------- 数え直し（差異表の行から、その薬の記録を数え直した数に置き換える） ---------- */
+let FIX = null;
+const fixSpecial = s => /期限切れ|返品予定|予製/.test(s || '');
+// 記録1件の数（薬価の単位）。箱の量がまだわからない箱は null
+function fixQty(c) {
+  if (Number(c.boxes) > 0 && !(Number(c.pack) > 0)) {
+    const sz = Number(S.packs[c.code]) || 0;
+    return sz ? Math.round((Number(c.boxes) * sz + (Number(c.loose) || 0)) * 1000) / 1000 : null;
+  }
+  return Number(c.qty) || 0;
+}
+// この薬の記録を読む。古いスプレッドシートのコード（itemCounts がない）では明細から探す
+async function fixLoad(yj) {
+  try { return (await api('itemCounts', { yj })).list; }
+  catch (e) {
+    if (!/知らない操作/.test(e.message)) throw e;
+    const r = await api('details'), h = r.head, k = n => h.indexOf(n);
+    return r.list.filter(x => x[k('YJコード')] === yj).map(x => ({ id: x[k('ID')], time: x[k('日時')], staff: x[k('担当')], yj, name: x[k('医薬品名')],
+      qty: Number(x[k('数量')]) || 0, boxes: x[k('箱数')], pack: x[k('1箱の量')], loose: x[k('バラ')], shelf: x[k('棚番')], method: x[k('方法')],
+      code: x[k('コード')], exp: x[k('有効期限')], lot: x[k('ロット')], receipt: x[k('レシート番号')] }));
+  }
+}
+async function openFix(yj) {
+  const it = S.idx && S.idx.byYJ[yj];
+  if (!it) return toast('在庫一覧にない薬です');
+  busy(true, '記録を読んでいます…');
+  try {
+    await flushQueue();
+    const list = await fixLoad(yj);
+    busy(false);
+    const groups = {};
+    list.forEach(c => {
+      const s = c.shelf || '';
+      const g = groups[s] || (groups[s] = { shelf: s, recs: [], sum: 0, pend: 0, isNew: false });
+      const q = fixQty(c);
+      g.recs.push(c);
+      if (q == null) g.pend += Number(c.boxes) || 0; else g.sum = Math.round((g.sum + q) * 1000) / 1000;
+    });
+    // 置き場（在庫一覧）の順、そのあとほかの棚番
+    const order = Object.keys(groups).sort((a, b) => {
+      const ia = it.places.indexOf(a), ib = it.places.indexOf(b);
+      return (ia < 0 ? 99 : ia) - (ib < 0 ? 99 : ib) || (fixSpecial(a) - fixSpecial(b)) || (a < b ? -1 : 1);
+    });
+    const r = REP && REP.list.find(x => x.yj === yj);
+    FIX = { yj, it, theory: r ? r.theory : it.stock, groups: order.map(s => groups[s]),
+      unsent: S.queue.filter(e => e.yj === yj).length };
+    renderFix();
+    $('#fixSheet').classList.add('on');
+  } catch (e) { busy(false); alert(e.message); }
+}
+function fixShelfLabel(s) { return s || '棚番なし'; }
+function renderFix() {
+  const f = FIX, it = f.it;
+  $('#fxName').textContent = it.name;
+  $('#fxUnit').textContent = it.unit;
+  $('#fxInfo').textContent = 'YJ ' + f.yj + '　理論在庫 ' + fmt(f.theory) + it.unit + (it.places.length ? '　置き場 ' + it.places.join('、') : '');
+  const msg = [];
+  if (locked()) msg.push(['ng', 'この棚卸は確定済みです。置き換えるには、設定の「確定を取り消す」を先に押してください。']);
+  if (f.unsent) msg.push(['ng', 'この薬の記録が、このスマホに未送信で ' + f.unsent + '件あります。電波のよいところで送ってから開き直してください。']);
+  if (!f.groups.length) msg.push(['warn', 'この薬はまだ数えた記録がありません。下で棚番を選んで数を入れてください。']);
+  $('#fxMsg').innerHTML = msg.map(m => '<div class="fxnote ' + m[0] + '">' + esc(m[1]) + '</div>').join('');
+  $('#fxGroups').innerHTML = f.groups.map((g, i) => {
+    const tag = /期限切れ/.test(g.shelf) ? ' <span class="tag ng">期限切れの棚</span>' : /返品予定/.test(g.shelf) ? ' <span class="tag warn">返品予定の棚</span>' : /予製/.test(g.shelf) ? ' <span class="tag">予製</span>' :
+      (g.shelf && it.places.length && it.places.indexOf(g.shelf) < 0 ? ' <span class="tag warn">置き場と違う棚</span>' : '');
+    const recs = g.recs.map(c => {
+      const q = fixQty(c);
+      const how = Number(c.boxes) > 0 ? '（' + fmt(c.boxes) + '箱' + (Number(c.pack) > 0 ? '×' + fmt(c.pack) : '') + (Number(c.loose) ? '＋' + fmt(c.loose) : '') + '）' : '';
+      return '<li>' + (q == null ? fmt(c.boxes) + '箱（箱の量が未確定）' : fmt(q) + esc(it.unit)) + esc(how) + '　' + esc(String(c.time || '').slice(5, 16)) + '　' + esc(c.method || '') + (c.staff ? '　' + esc(c.staff) : '') + (c.exp ? '　期限 ' + esc(c.exp) : '') + '</li>';
+    }).join('');
+    const exps = [...new Set(g.recs.map(c => c.exp).filter(Boolean))].sort();
+    const notes = [];
+    if (g.pend) notes.push(['warn', '箱の量が未確定の箱が ' + fmt(g.pend) + '箱あり、上の合計に入っていません。数え直した数（' + it.unit + '）を入れると、この箱の分も置き換わります。']);
+    if (exps.length > 1) notes.push(['warn', '有効期限の違う記録が混ざっています。置き換えると、いちばん近い期限（' + exps[0] + '）だけが残ります。']);
+    return '<div class="fxg" data-i="' + i + '"><div class="hd"><span>' + esc(fixShelfLabel(g.shelf)) + tag + '</span><span>' + (g.isNew ? '新しく足す棚番' : '今 ' + fmt(g.sum) + esc(it.unit) + '（' + g.recs.length + '件）') + '</span></div>' +
+      (recs ? '<ul>' + recs + '</ul>' : '') + notes.map(m => '<div class="fxnote ' + m[0] + '">' + esc(m[1]) + '</div>').join('') +
+      '<div class="in2"><span class="sub">数え直した数</span><input class="t" type="number" inputmode="decimal" min="0" step="any" data-fx="' + i + '" placeholder="' + (g.isNew ? '数を入れる' : '変えないなら空のまま') + '"><span class="u">' + esc(it.unit) + '</span></div></div>';
+  }).join('');
+  $$('#fxGroups [data-fx]').forEach(inp => {
+    const g = f.groups[Number(inp.dataset.fx)];
+    if (g.val != null) inp.value = g.val;
+    inp.oninput = () => { g.val = inp.value; fixCalc(); };
+    inp.addEventListener('focus', e => setTimeout(() => { try { e.target.select(); } catch (err) {} }, 0));
+  });
+  // 足せる棚番：置き場・設定の棚番・今の棚番のうち、まだ出ていないもの
+  const used = new Set(f.groups.map(g => g.shelf));
+  const cand = [...new Set(it.places.concat(S.shelf ? [S.shelf] : [], S.shelves))].filter(s => s && !used.has(s));
+  $('#fxAddSel').innerHTML = cand.map(s => '<option>' + esc(s) + '</option>').join('');
+  $('#fxAddRow').classList.toggle('hide', !cand.length || locked());
+  const off = locked() || f.unsent > 0;
+  $('#fxOk').disabled = off;
+  $$('#fxGroups input').forEach(x => x.disabled = off);
+  fixCalc();
+}
+// 変えた棚番だけを集める
+function fixChanges() {
+  const out = [];
+  for (const g of FIX.groups) {
+    const v = String(g.val == null ? '' : g.val).trim();
+    if (v === '') continue;
+    const n = Number(v);
+    if (isNaN(n) || n < 0) return { err: '「' + fixShelfLabel(g.shelf) + '」の数は0以上で入れてください' };
+    if (!g.isNew && !g.pend && n === g.sum && g.recs.length === 1) continue; // 1件で同じ数なら何もしない
+    out.push({ g, n });
+  }
+  return { list: out };
+}
+function fixCalc() {
+  const f = FIX, ch = fixChanges();
+  let tot = 0;
+  f.groups.forEach(g => {
+    const v = String(g.val == null ? '' : g.val).trim();
+    tot += v !== '' && !isNaN(Number(v)) ? Number(v) : g.sum;
+    $$('#fxGroups .fxg')[f.groups.indexOf(g)].classList.toggle('chg', v !== '');
+  });
+  tot = Math.round(tot * 1000) / 1000;
+  $('#fxTotal').textContent = fmt(tot);
+  const d = Math.round((tot - f.theory) * 1000) / 1000;
+  $('#fxDiff').textContent = '理論在庫 ' + fmt(f.theory) + f.it.unit + ' との差異 ' + (d > 0 ? '+' : '') + fmt(d) + f.it.unit + (f.groups.some(g => g.pend && String(g.val == null ? '' : g.val).trim() === '') ? '（箱の量が未確定の分は入っていません）' : '');
+  if (!locked() && !f.unsent) $('#fxOk').disabled = ch.err ? false : !ch.list.length;
+}
+$('#fxAddBtn').onclick = () => {
+  const s = $('#fxAddSel').value;
+  if (!s || !FIX) return;
+  FIX.groups.push({ shelf: s, recs: [], sum: 0, pend: 0, isNew: true, val: '' });
+  renderFix();
+  const ins = $$('#fxGroups [data-fx]'); ins[ins.length - 1].focus();
+};
+function closeFix() { $('#fixSheet').classList.remove('on'); FIX = null; }
+$('#fxCancel').onclick = closeFix;
+$('#fxOk').onclick = async () => {
+  if (!FIX) return;
+  if (locked()) return toast('この棚卸は確定済みです');
+  const ch = fixChanges();
+  if (ch.err) return toast(ch.err);
+  if (!ch.list.length) return toast('数を入れた棚番がありません');
+  const f = FIX, u = f.it.unit;
+  const lines = ch.list.map(x => '・' + fixShelfLabel(x.g.shelf) + '：' + (x.g.isNew ? 'なし' : fmt(x.g.sum) + u + (x.g.pend ? '＋' + fmt(x.g.pend) + '箱' : '')) + ' → ' + fmt(x.n) + u);
+  if (!confirm(f.it.name + '\n' + lines.join('\n') + '\n\n前の記録を取り消して、この数に置き換えます。よろしいですか？')) return;
+  const groups = ch.list.map(x => {
+    const recs = x.g.recs, exps = [...new Set(recs.map(c => c.exp).filter(Boolean))].sort();
+    const lots = [...new Set(recs.filter(c => c.exp === exps[0]).map(c => c.lot).filter(Boolean))];
+    const codes = [...new Set(recs.map(c => c.code).filter(Boolean))];
+    return { shelf: x.g.shelf, cancelIds: recs.map(c => c.id),
+      entry: { id: uid(), yj: f.yj, name: f.it.name, qty: x.n, loose: x.n, boxes: '', pack: '', shelf: x.g.shelf, method: '数え直し', staff: S.staff,
+        code: codes.length === 1 ? codes[0] : '', exp: exps[0] || '', lot: exps.length === 1 && lots.length === 1 ? lots[0] : '' } };
+  });
+  busy(true, '置き換えています…');
+  let slow = false;
+  try {
+    try { await api('replaceCounts', { yj: f.yj, groups }); }
+    catch (e) {
+      if (!/知らない操作/.test(e.message)) throw e;
+      // 古いスプレッドシートのコード：1件ずつ取り消してから足す
+      slow = true;
+      for (const g of groups) for (const id of g.cancelIds) await api('deleteCount', { id });
+      await api('addCounts', { entries: groups.map(g => g.entry) });
+    }
+    closeFix();
+    REP = await api('report');
+    busy(false); renderReport();
+    toast('置き換えました：' + f.it.name + (slow ? '（1件ずつ置き換えました）' : ''), 3000);
+  } catch (e) { busy(false); alert(e.message); }
 };
 
 /* ---------- 設定 ---------- */
@@ -2041,6 +2241,14 @@ async function tryApi(action, d) {
     }
     case 'recent': return { ok: true, list: TRY.counts.slice(-(d.limit || 200)).reverse() };
     case 'deleteCount': TRY.counts = TRY.counts.filter(c => c.id !== d.id); return { ok: true };
+    case 'itemCounts': return { ok: true, list: TRY.counts.filter(c => c.yj === d.yj) };
+    case 'replaceCounts': {
+      const ids = new Set(); (d.groups || []).forEach(g => (g.cancelIds || []).forEach(i => ids.add(i)));
+      TRY.counts = TRY.counts.filter(c => !ids.has(c.id));
+      const t = new Date().toLocaleString('ja-JP');
+      (d.groups || []).forEach(g => { if (g.entry) TRY.counts.push(Object.assign({ time: t, off: false }, g.entry, { shelf: g.shelf, qty: Number(g.entry.qty) || 0 })); });
+      return { ok: true };
+    }
     case 'learnCode': if (d.code && d.yj) { codes[d.code] = d.yj; ls('tryCodes', JSON.stringify(codes)); } return { ok: true };
     case 'learnCodes': (d.list || []).forEach(x => { if (x.code && x.yj) codes[x.code] = x.yj; }); ls('tryCodes', JSON.stringify(codes)); return { ok: true };
     case 'setPack': (d.list || []).forEach(x => { if (x.key && x.size > 0) packs[x.key] = Number(x.size); }); ls('tryPacks', JSON.stringify(packs)); return { ok: true };
