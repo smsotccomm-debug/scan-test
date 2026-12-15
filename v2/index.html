@@ -792,7 +792,7 @@ function ls(k, v) {
   } catch (e) { return ''; }
 }
 // 新しいGASのウェブアプリURL（デプロイ後に入れる。URLに ?api=… を付けて開いても設定できます）
-const DEFAULT_API = '';
+const DEFAULT_API = 'https://script.google.com/macros/s/AKfycbz119b2lHbVIql6frdR9ZJGklYn2ObXc2ZmYajqijn3ClRZtVTG8AnfC6ZAQmTJTc3Eqw/exec';
 const S = {
   api: ls('api') || DEFAULT_API, store: ls('store'), pin: ls('pin'), staff: ls('staff'), shelf: '',
   queue: JSON.parse(ls('queue') || '[]'), master: [], idx: null, codes: {}, names: {}, packs: {}, keika: {}, shelves: [],
