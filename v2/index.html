@@ -212,6 +212,7 @@ input.flash{background:var(--main2);border-color:var(--main)}
     </div>
     <div class="sub" id="hitSizeMsg"></div>
     <div class="hitchips hide" id="hitChips"></div>
+    <button class="btn line sm hide" id="hitPill" style="margin-top:8px;width:100%">バラを写真で数える</button>
     <details id="hitMore"><summary class="sub">バラを足す・有効期限を直す</summary>
       <div class="qrow"><span class="lb">バラ</span><input class="t" id="hitLoose" inputmode="decimal" placeholder="0" style="flex:1;text-align:right"><span class="u" id="hitUnit2"></span></div>
       <div class="qrow"><span class="lb">有効期限</span><input class="t" type="date" id="hitExp" style="flex:1"></div>
@@ -393,6 +394,28 @@ input.flash{background:var(--main2);border-color:var(--main)}
     <button class="btn" id="itOk">登録</button>
   </div>
 </div></div>
+
+<!-- バラを写真で数えるシート -->
+<div class="sheet" id="pillSheet" style="z-index:45"><div class="in">
+  <div class="iname">バラを写真で数える</div>
+  <div class="sub">丸のない錠をタップすると足し、丸をタップすると消します。オレンジの丸は、くっついた錠などで確かめてほしい所です。</div>
+  <div id="pillWrap" style="margin-top:8px;width:100%"><canvas id="pillCanvas" style="display:block;border-radius:8px;touch-action:manipulation"></canvas></div>
+  <div class="sub" id="pillNotes" style="color:#b45309;margin-top:6px"></div>
+  <div class="total">数えた数 <b id="pillN" style="font-size:26px">0</b> <span id="pillUnit">錠</span></div>
+  <div class="qrow"><span class="lb">拾い方<small>拾いすぎ ⇔ 足りない</small></span><input type="range" id="pillSens" min="0.6" max="1.6" step="0.1" value="1" style="flex:1"></div>
+  <details><summary class="sub">きれいに数えるための撮り方</summary>
+    <div class="sub">・錠剤と色の違うトレー（白い錠なら紺や緑）に、重ならないよう広げます。<br>・真上から、トレーの内側だけが写るように撮ります。ふちに触れた錠は数えにくくなります。<br>・影が強いときは、明るい所で撮り直してください。<br>・写真はこのスマホの中だけで数え、どこにも送りません。薬袋や処方せんは写さないでください。</div>
+  </details>
+  <div class="btns" style="margin-top:10px">
+    <button class="btn gray sm" id="pillUndo">ひとつ戻す</button>
+    <button class="btn line sm" id="pillRetake">撮り直す</button>
+  </div>
+  <div class="btns" style="margin-top:8px">
+    <button class="btn gray" id="pillCancel">やめる</button>
+    <button class="btn" id="pillOk" style="flex:2">バラに入れる</button>
+  </div>
+</div></div>
+<input type="file" id="pillFile" accept="image/*" capture="environment" class="hide">
 
 <!-- 検索シート -->
 <div class="sheet" id="searchSheet"><div class="in">
@@ -1289,6 +1312,8 @@ function showHit(yj, p) {
   $('.hq').classList.toggle('plain', !!pk.plain);
   $('#hitSizeMsg').textContent = '';
   renderHitChips(pk, it);
+  $('#hitPill').classList.toggle('hide', !!pk.plain || !pillOk(it.unit));
+  $('#hitPill').onclick = () => openPill('hit', it.unit);
   $('#hitLoose').value = '';
   $('#hitExp').value = p.exp || '';
   $('#hitMore').open = false;
@@ -1375,15 +1400,18 @@ function openItem(yj, method, code, exp, lot) {
     rows += stepRow('qBox', '箱', '<span class="x">×</span><input class="t num2" id="qPack" inputmode="decimal" placeholder="1箱の量" value="' + esc(size) + '"><span class="u">' + esc(it.unit) + '</span>');
     it.packs.forEach((p, i) => { rows += stepRow('qP' + i, esc(p.label) + '<small>（' + fmt(p.amount) + esc(p.unit) + '）</small>'); });
     rows += '<div class="qrow"><span class="lb">バラ</span><input class="t" id="qLoose" inputmode="decimal" placeholder="0" style="flex:1;text-align:right"><span class="u">' + esc(it.unit) + '</span></div>';
+    if (pillOk(it.unit)) rows += '<button class="btn line sm" id="qPill" style="width:100%;margin:2px 0 6px">バラを写真で数える</button>';
     $('#itUnit').textContent = it.unit;
   } else {
     $('#itName').textContent = 'リストにない薬';
     $('#itOffName').value = itemCtx.offName || '';
     $('#itInfo').innerHTML = code ? 'バーコード：' + esc(code) : '';
     rows += '<div class="qrow"><span class="lb">数量</span><input class="t" id="qLoose" inputmode="decimal" placeholder="0" style="flex:1;text-align:right"></div>';
+    rows += '<button class="btn line sm" id="qPill" style="width:100%;margin:2px 0 6px">錠剤なら写真で数える</button>';
     $('#itUnit').textContent = '';
   }
   $('#itRows').innerHTML = rows;
+  if ($('#qPill')) $('#qPill').onclick = () => openPill('item', it ? it.unit : '錠');
   $('#itExp').value = exp || '';
   $$('#itRows input').forEach(x => x.oninput = calcItem);
   $$('#itRows [data-step]').forEach(b => b.onclick = () => {
@@ -2108,6 +2136,277 @@ $('#btnLogout').onclick = () => {
   initLogin();
   show('v-login');
 })();
+
+
+/* ---------- バラ錠を写真で数える（端末の中だけで処理、写真はどこにも送らない） ---------- */
+// img: {data (RGBA), width, height}。opt.sens: 0.6〜1.6（大きいほど薄い錠も拾う）
+function pillCount(img, opt) {
+  opt = opt || {};
+  const sens = opt.sens || 1;
+  // 1) 長い辺を最大 MAX px に縮める（面積平均）
+  const MAX = opt.max || 720;
+  const sc = Math.min(1, MAX / Math.max(img.width, img.height));
+  const W = Math.max(1, Math.round(img.width * sc)), H = Math.max(1, Math.round(img.height * sc));
+  const R = new Float32Array(W * H), G = new Float32Array(W * H), B = new Float32Array(W * H);
+  {
+    const cnt = new Float32Array(W * H), sw = img.width, d = img.data;
+    for (let y = 0; y < img.height; y++) {
+      const ty = Math.min(H - 1, Math.floor(y * sc));
+      for (let x = 0; x < sw; x++) {
+        const tx = Math.min(W - 1, Math.floor(x * sc)), i = (y * sw + x) * 4, j = ty * W + tx;
+        R[j] += d[i]; G[j] += d[i + 1]; B[j] += d[i + 2]; cnt[j]++;
+      }
+    }
+    for (let j = 0; j < W * H; j++) { const c = cnt[j] || 1; R[j] /= c; G[j] /= c; B[j] /= c; }
+  }
+  const N = W * H;
+  // 2) 背景（トレー）の色を、マス目ごとに求める。錠剤と判定した所は除いて平均し直す
+  const GX = 12, GY = Math.max(4, Math.round(12 * H / W));
+  function bgGrid(mask) {
+    const sr = new Float64Array(GX * GY), sg = new Float64Array(GX * GY), sb = new Float64Array(GX * GY), sn = new Float64Array(GX * GY);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const j = y * W + x; if (mask && mask[j]) continue;
+      const g = Math.min(GY - 1, Math.floor(y * GY / H)) * GX + Math.min(GX - 1, Math.floor(x * GX / W));
+      sr[g] += R[j]; sg[g] += G[j]; sb[g] += B[j]; sn[g]++;
+    }
+    // 空のマスは周りから埋める
+    let tr = 0, tg = 0, tb = 0, tn = 0;
+    for (let g = 0; g < GX * GY; g++) { tr += sr[g]; tg += sg[g]; tb += sb[g]; tn += sn[g]; }
+    const out = [];
+    for (let g = 0; g < GX * GY; g++) out.push(sn[g] > 8 ? [sr[g] / sn[g], sg[g] / sn[g], sb[g] / sn[g]] : null);
+    for (let g = 0; g < GX * GY; g++) if (!out[g]) {
+      const gx = g % GX, gy = (g / GX) | 0; let r = 0, gg = 0, b = 0, n = 0;
+      for (let k = 0; k < GX * GY; k++) if (out[k] && sn[k] > 8) { const w = 1 / (1 + Math.hypot(k % GX - gx, ((k / GX) | 0) - gy) ** 2); r += out[k][0] * w; gg += out[k][1] * w; b += out[k][2] * w; n += w; }
+      out[g] = n ? [r / n, gg / n, b / n] : [tr / (tn || 1), tg / (tn || 1), tb / (tn || 1)];
+    }
+    return out;
+  }
+  function dist(grid) {
+    const D = new Float32Array(N);
+    for (let y = 0; y < H; y++) {
+      const fy = Math.max(0, Math.min(GY - 1, (y + 0.5) * GY / H - 0.5)), y0 = Math.floor(fy), y1 = Math.min(GY - 1, y0 + 1), wy = fy - y0;
+      for (let x = 0; x < W; x++) {
+        const fx = Math.max(0, Math.min(GX - 1, (x + 0.5) * GX / W - 0.5)), x0 = Math.floor(fx), x1 = Math.min(GX - 1, x0 + 1), wx = fx - x0;
+        const a = grid[y0 * GX + x0], b = grid[y0 * GX + x1], c = grid[y1 * GX + x0], e = grid[y1 * GX + x1];
+        const br = (a[0] * (1 - wx) + b[0] * wx) * (1 - wy) + (c[0] * (1 - wx) + e[0] * wx) * wy;
+        const bg = (a[1] * (1 - wx) + b[1] * wx) * (1 - wy) + (c[1] * (1 - wx) + e[1] * wx) * wy;
+        const bb = (a[2] * (1 - wx) + b[2] * wx) * (1 - wy) + (c[2] * (1 - wx) + e[2] * wx) * wy;
+        const j = y * W + x, dr = R[j] - br, dg = G[j] - bg, db = B[j] - bb;
+        // 影（背景より暗く同じ色み）は弱めに数える
+        const lum = (dr + dg + db) / 3, chroma = Math.hypot(dr - lum, dg - lum, db - lum);
+        D[j] = lum < 0 ? Math.hypot(chroma, lum * 0.45) : Math.hypot(chroma, lum);
+      }
+    }
+    return D;
+  }
+  function otsu(D) {
+    const hist = new Float64Array(256);
+    for (let j = 0; j < N; j++) hist[Math.min(255, D[j] | 0)]++;
+    let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+    let sb = 0, wb = 0, best = 0, th = 30;
+    for (let t = 0; t < 256; t++) {
+      wb += hist[t]; if (!wb) continue; const wf = N - wb; if (!wf) break;
+      sb += t * hist[t]; const mb = sb / wb, mf = (sum - sb) / wf, v = wb * wf * (mb - mf) ** 2;
+      if (v > best) { best = v; th = t; }
+    }
+    return Math.max(22, th);
+  }
+  let grid = bgGrid(null), D = dist(grid), th = otsu(D), M = new Uint8Array(N);
+  for (let j = 0; j < N; j++) M[j] = D[j] > th ? 1 : 0;
+  // 錠剤を少し広めに除いて背景を求め直す
+  const M2 = morph(morph(M, W, H, 1), W, H, 1);
+  grid = bgGrid(M2); D = dist(grid); th = otsu(D) / sens;
+  for (let j = 0; j < N; j++) M[j] = D[j] > th ? 1 : 0;
+  // 3) 細かなゴミと細いつながりを除き（オープン）、刻印や割線の穴を埋める
+  let F = morph(morph(M, W, H, 0), W, H, 1);
+  F = fillHoles(F, W, H);
+  // 4) かたまりに分ける
+  const lab = new Int32Array(N).fill(-1), comps = [], stack = new Int32Array(N);
+  for (let s = 0; s < N; s++) {
+    if (!F[s] || lab[s] >= 0) continue;
+    const id = comps.length, px = []; let sp = 0, edge = false, x0 = W, x1 = 0, y0 = H, y1 = 0;
+    stack[sp++] = s; lab[s] = id;
+    while (sp) {
+      const j = stack[--sp], x = j % W, y = (j / W) | 0; px.push(j);
+      if (x === 0 || y === 0 || x === W - 1 || y === H - 1) edge = true;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      const nb = [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, y > 0 ? j - W : -1, y < H - 1 ? j + W : -1];
+      for (const k of nb) if (k >= 0 && F[k] && lab[k] < 0) { lab[k] = id; stack[sp++] = k; }
+    }
+    comps.push({ px, area: px.length, edge, w: x1 - x0 + 1, h: y1 - y0 + 1 });
+  }
+  const minA = N * 0.00006;
+  const real = comps.filter(c => c.area >= minA);
+  if (!real.length) return { pts: [], unit: 0, W, H, scale: sc, notes: ['錠剤が見つかりませんでした。トレーの色と違う色の錠剤か、明るさを確かめてください'] };
+  // 5) 1錠の大きさ：かたまりの面積の中央値まわり（端に触れたものは除く）
+  const inner = real.filter(c => !c.edge);
+  const areas = (inner.length >= 3 ? inner : real).map(c => c.area).sort((a, b) => a - b);
+  const med = areas[areas.length >> 1];
+  const near = areas.filter(a => a > med * 0.45 && a < med * 1.45);
+  let unit = near.length ? near[near.length >> 1] : med;
+  // 小さい方に寄ったかたまりが多い（割れ錠・ゴミ）ときに引っぱられないよう、上の方の山も見る
+  const big = areas.filter(a => a >= unit * 0.8 && a <= unit * 1.25);
+  if (big.length) unit = big.reduce((s, a) => s + a, 0) / big.length;
+  if (opt.unit) unit = opt.unit;
+  // 同じ薬なら色はそろう：1錠らしいかたまりの色を基準に、色が大きく違うもの（ふち・ゴミ）は数えない
+  const meanCol = c => { let r = 0, g = 0, b = 0; for (const j of c.px) { r += R[j]; g += G[j]; b += B[j]; } return [r / c.area, g / c.area, b / c.area]; };
+  real.forEach(c => { c.col = meanCol(c); });
+  const refs = real.filter(c => !c.edge && c.area > unit * 0.7 && c.area < unit * 1.3);
+  let ref = null, tol = 0;
+  if (refs.length >= 3) {
+    ref = [0, 1, 2].map(k => { const v = refs.map(c => c.col[k]).sort((a, b) => a - b); return v[v.length >> 1]; });
+    let br = 0, bgc = 0, bb = 0; grid.forEach(q => { br += q[0]; bgc += q[1]; bb += q[2]; });
+    const bgm = [br / grid.length, bgc / grid.length, bb / grid.length];
+    tol = Math.max(40, 0.35 * Math.hypot(ref[0] - bgm[0], ref[1] - bgm[1], ref[2] - bgm[2]));
+  }
+  const pts = [], notes = [];
+  let skipped = 0, offCol = 0;
+  for (const c of real) {
+    if (ref && Math.hypot(c.col[0] - ref[0], c.col[1] - ref[1], c.col[2] - ref[2]) > tol) { offCol++; continue; }
+    const ratio = c.area / unit;
+    // 端に触れた細長いもの・大きすぎるもの（トレーのふち・指など）は数えない
+    if (c.edge && (ratio > 3 || Math.max(c.w, c.h) > 4 * Math.min(c.w, c.h))) { skipped++; continue; }
+    if (ratio > 40) { skipped++; continue; }
+    if (ratio < 0.35) continue;
+    const k = Math.max(1, Math.round(ratio));
+    const cs = kcenters(c.px, k, W);
+    const sure = k === 1 && ratio < 1.35 && ratio > 0.65 && !c.edge;
+    cs.forEach(p => pts.push({ x: (p[0] + 0.5) / sc, y: (p[1] + 0.5) / sc, sure, group: k }));
+  }
+  if (offCol) notes.push('錠剤と色が違うものが' + offCol + 'か所あり、数えていません');
+  if (skipped) notes.push('写真のふちに大きなかたまりがあり、数えていません（トレーのふち・指など）');
+  if (pts.some(p => !p.sure)) notes.push('オレンジの丸は、くっついた錠や割れた錠です。数が合っているか見てください');
+  return { pts, unit, r: Math.sqrt(unit / Math.PI) / sc, W, H, scale: sc, th, notes };
+}
+// 3x3 の膨張(dil=1)・収縮(dil=0)
+function morph(M, W, H, dil) {
+  const O = new Uint8Array(W * H);
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    let v = dil ? 0 : 1;
+    for (let dy = -1; dy <= 1 && v === (dil ? 0 : 1); dy++) for (let dx = -1; dx <= 1; dx++) {
+      const xx = x + dx, yy = y + dy;
+      const m = xx < 0 || yy < 0 || xx >= W || yy >= H ? 0 : M[yy * W + xx];
+      if (dil && m) { v = 1; break; } if (!dil && !m) { v = 0; break; }
+    }
+    O[y * W + x] = v;
+  }
+  return O;
+}
+function fillHoles(M, W, H) {
+  const out = new Uint8Array(W * H).fill(1), st = [];
+  for (let x = 0; x < W; x++) { st.push(x, (H - 1) * W + x); }
+  for (let y = 0; y < H; y++) { st.push(y * W, y * W + W - 1); }
+  while (st.length) {
+    const j = st.pop(); if (M[j] || !out[j]) continue; out[j] = 0;
+    const x = j % W, y = (j / W) | 0;
+    if (x > 0) st.push(j - 1); if (x < W - 1) st.push(j + 1); if (y > 0) st.push(j - W); if (y < H - 1) st.push(j + W);
+  }
+  return out;
+}
+// かたまりの中を k 個に分けた中心（k-means、遠い点から初期化）
+function kcenters(px, k, W) {
+  const n = px.length, X = new Float32Array(n), Y = new Float32Array(n);
+  let mx = 0, my = 0;
+  for (let i = 0; i < n; i++) { X[i] = px[i] % W; Y[i] = (px[i] / W) | 0; mx += X[i]; my += Y[i]; }
+  if (k === 1) return [[mx / n, my / n]];
+  const step = Math.max(1, Math.floor(n / 1500)), idx = [];
+  for (let i = 0; i < n; i += step) idx.push(i);
+  const C = [];
+  let far = idx[0], fd = -1;
+  for (const i of idx) { const d = (X[i] - mx / n) ** 2 + (Y[i] - my / n) ** 2; if (d > fd) { fd = d; far = i; } }
+  C.push([X[far], Y[far]]);
+  while (C.length < k) {
+    let bi = idx[0], bd = -1;
+    for (const i of idx) { let d = Infinity; for (const c of C) d = Math.min(d, (X[i] - c[0]) ** 2 + (Y[i] - c[1]) ** 2); if (d > bd) { bd = d; bi = i; } }
+    C.push([X[bi], Y[bi]]);
+  }
+  for (let it = 0; it < 15; it++) {
+    const s = C.map(() => [0, 0, 0]);
+    for (const i of idx) { let b = 0, bd = Infinity; C.forEach((c, q) => { const d = (X[i] - c[0]) ** 2 + (Y[i] - c[1]) ** 2; if (d < bd) { bd = d; b = q; } }); s[b][0] += X[i]; s[b][1] += Y[i]; s[b][2]++; }
+    C.forEach((c, q) => { if (s[q][2]) { c[0] = s[q][0] / s[q][2]; c[1] = s[q][1] / s[q][2]; } });
+  }
+  return C;
+}
+
+/* ---------- バラを写真で数える：画面 ---------- */
+const PILL_UNIT = /錠|カプセル|ｶﾌﾟｾﾙ|丸|個|cap|tab/i;
+const pillOk = unit => PILL_UNIT.test(unit || '');
+let pillCtx = null;
+function openPill(target, unit) {
+  pillCtx = { target, unit: unit || '錠', pts: [], hist: [], cv: null, r: 12, wasPaused: paused };
+  paused = true;
+  $('#pillFile').value = '';
+  $('#pillFile').click();
+}
+$('#pillFile').onchange = async e => {
+  const f = e.target.files && e.target.files[0];
+  if (!f || !pillCtx) { if (pillCtx && !pillCtx.cv) closePill(); return; }
+  $('#pillN').textContent = '…'; $('#pillNotes').textContent = '数えています'; $('#pillSheet').classList.add('on');
+  try {
+    pillCtx.cv = await fileToCanvas(f, 1600);
+    $('#pillSens').value = '1';
+    pillRun();
+  } catch (err) { toast(err.message || '写真を開けませんでした'); closePill(); }
+};
+function pillRun() {
+  const c = pillCtx; if (!c || !c.cv) return;
+  const g = c.cv.getContext('2d'), im = g.getImageData(0, 0, c.cv.width, c.cv.height);
+  const r = pillCount(im, { sens: Number($('#pillSens').value) || 1 });
+  c.pts = r.pts.map(p => ({ x: p.x, y: p.y, k: p.sure ? 'ok' : 'chk' }));
+  c.r = Math.max(6, r.r || 12); c.hist = [];
+  $('#pillNotes').innerHTML = (r.notes || []).map(t => '<div>' + esc(t) + '</div>').join('');
+  pillDraw();
+}
+function pillDraw() {
+  const c = pillCtx, cv = $('#pillCanvas'); if (!c || !c.cv) return;
+  const wrapW = $('#pillWrap').clientWidth || 320, dpr = window.devicePixelRatio || 1;
+  const s = wrapW / c.cv.width, h = Math.round(c.cv.height * s);
+  cv.style.width = wrapW + 'px'; cv.style.height = h + 'px';
+  cv.width = Math.round(wrapW * dpr); cv.height = Math.round(h * dpr);
+  const g = cv.getContext('2d'); g.setTransform(dpr * s, 0, 0, dpr * s, 0, 0);
+  g.drawImage(c.cv, 0, 0);
+  const rr = Math.max(c.r * 0.55, 5 / s);
+  c.pts.forEach(p => {
+    g.lineWidth = 4 / s; g.strokeStyle = '#fff';
+    g.beginPath(); g.arc(p.x, p.y, rr, 0, 6.2832); g.stroke();
+    g.lineWidth = 2.2 / s; g.strokeStyle = p.k === 'ok' ? '#10b03a' : p.k === 'chk' ? '#ff8a00' : '#1e6cff';
+    g.beginPath(); g.arc(p.x, p.y, rr, 0, 6.2832); g.stroke();
+    if (p.k !== 'ok') { g.fillStyle = g.strokeStyle; g.beginPath(); g.arc(p.x, p.y, 2.2 / s, 0, 6.2832); g.fill(); }
+  });
+  $('#pillN').textContent = c.pts.length;
+  $('#pillUnit').textContent = c.unit;
+  $('#pillOk').textContent = 'バラに ' + c.pts.length + c.unit + ' を入れる';
+  $('#pillUndo').disabled = !c.hist.length;
+}
+$('#pillCanvas').addEventListener('click', e => {
+  const c = pillCtx; if (!c || !c.cv) return;
+  const b = e.currentTarget.getBoundingClientRect(), s = b.width / c.cv.width;
+  const x = (e.clientX - b.left) / s, y = (e.clientY - b.top) / s;
+  let bi = -1, bd = Infinity;
+  c.pts.forEach((p, i) => { const d = Math.hypot(p.x - x, p.y - y); if (d < bd) { bd = d; bi = i; } });
+  c.hist.push(c.pts.slice());
+  if (bi >= 0 && bd < Math.max(c.r * 0.8, 14 / s)) c.pts.splice(bi, 1);
+  else c.pts.push({ x, y, k: 'add' });
+  pillDraw();
+});
+$('#pillUndo').onclick = () => { const c = pillCtx; if (c && c.hist.length) { c.pts = c.hist.pop(); pillDraw(); } };
+$('#pillSens').onchange = () => { if (pillCtx && pillCtx.cv) pillRun(); };
+$('#pillRetake').onclick = () => { if (!pillCtx) return; $('#pillFile').value = ''; $('#pillFile').click(); };
+function closePill() {
+  $('#pillSheet').classList.remove('on');
+  if (pillCtx) paused = pillCtx.target === 'hit' ? false : pillCtx.wasPaused;
+  pillCtx = null;
+}
+$('#pillCancel').onclick = closePill;
+$('#pillOk').onclick = () => {
+  const c = pillCtx; if (!c) return;
+  const n = c.pts.length;
+  if (c.target === 'hit') { $('#hitLoose').value = n; $('#hitMore').open = true; calcHit(); }
+  else { const f = $('#qLoose'); if (f) { f.value = n; calcItem(); } }
+  closePill();
+  toast('バラに ' + n + c.unit + ' を入れました。合計を確かめてから送信してください');
+};
+window.addEventListener('resize', () => { if (pillCtx && pillCtx.cv && $('#pillSheet').classList.contains('on')) pillDraw(); });
 
 </script>
 </body>
