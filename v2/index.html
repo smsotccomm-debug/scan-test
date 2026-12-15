@@ -1714,11 +1714,17 @@ $('#fileReceipt').onchange = async e => {
       if (p) barNo = p.value;
     } catch (err) {}
     // 前の版と同じく、まずGoogleドライブの文字読み取り（GAS）で読み、だめならスマホの中で読む
-    let text = '', how = 'drive', driveErr = '';
+    let text = '', how = 'drive', driveErr = '', driveRaw = '';
     if (S.api && S.api !== 'try') {
       busy(true, 'レシートを読み取っています…（10秒ほど）');
-      try { text = (await api('ocr', { image: c.toDataURL('image/jpeg', 0.88).split(',')[1] })).text || ''; }
-      catch (err) { driveErr = 'Googleドライブで読めませんでした：' + (err.message || String(err)); }
+      try { text = (await api('ocr', { image: c.toDataURL('image/jpeg', 0.88).split(',')[1] })).text || ''; driveRaw = text; }
+      catch (err) {
+        driveErr = 'Googleドライブで読めませんでした：' + (err.message || String(err));
+        // 黙ってスマホの読み取りに進まず、理由をはっきり見せる
+        busy(false);
+        alert(driveErr + '\n\nこの文を控えてください。OKを押すと、予備としてスマホの中で読み取ります（精度は落ちます）。');
+        busy(true, 'スマホの中で文字を読み取っています…');
+      }
     }
     // ドライブの結果で数量の合計がレシートの合計と合わないときは、スマホでも読んで良い方を使う
     if (!rcGood(text)) {
@@ -1737,6 +1743,7 @@ $('#fileReceipt').onchange = async e => {
     }
     busy(false);
     const n = receiptFromText(text, barNo, how, driveErr);
+    if (R && how === 'phone' && driveRaw) { R.driveRaw = driveRaw; renderReceipt(); }
     if (driveErr) toast(driveErr + (n ? '' : '。「テキストをスキャン」をお使いください'), 6000);
     else if (!n) toast('品目が見つかりませんでした。「テキストをスキャン」をお使いください', 4000);
   } catch (err) { busy(false); alert(err.message); }
@@ -1783,7 +1790,10 @@ function renderReceipt() {
     }).join('') +
     '<div class="card"><div class="btns"><button class="btn gray" id="rcCancel">やめる</button><button class="btn" id="rcOk"' + (ng ? ' disabled style="opacity:.5"' : '') + '>この内容で登録</button></div>' +
     (ng ? '<p class="sub">品目か数量が決まっていない行が ' + ng + ' 件あります。</p>' : '') +
-    '<details style="margin-top:8px"><summary class="sub">読み取った文字を見る</summary><pre class="raw">' + esc(R.raw) + '</pre></details></div>';
+    '<div class="sub" style="margin-top:8px">読み取り：' + (R.how === 'phone' ? '写真（スマホで読み取り）' : R.how === 'drive' ? '写真（Googleドライブで読み取り）' : 'テキストをスキャン') + '</div>' +
+    (R.driveErr ? '<div class="sub" style="color:#c0392b">' + esc(R.driveErr) + '</div>' : '') +
+    '<details style="margin-top:8px"><summary class="sub">読み取った文字を見る</summary><pre class="raw">' + esc(R.raw) + '</pre></details>' +
+    (R.driveRaw ? '<details style="margin-top:8px"><summary class="sub">Googleドライブで読んだ文字を見る</summary><pre class="raw">' + esc(R.driveRaw) + '</pre></details>' : '') + '</div>';
   $$('#rcptResult [data-q]').forEach(inp => inp.onchange = () => { const l = R.lines[inp.dataset.q]; l.qty = inp.value === '' ? null : Number(inp.value); renderReceipt(); });
   $$('#rcptResult [data-pick]').forEach(b => b.onclick = () => { const l = R.lines[b.dataset.pick]; l.yj = b.dataset.yj; l.how = 'manual'; l.changed = true; renderReceipt(); });
   $$('#rcptResult [data-off]').forEach(b => b.onclick = () => { const l = R.lines[b.dataset.off]; l.off = !l.off; renderReceipt(); });
