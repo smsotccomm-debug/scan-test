@@ -576,6 +576,8 @@ function fixOcrName(s) {
   t = t.replace(/(\d)\s*(?:meg|mag|rng|mgs|nmg|mq)/g, '$1mg');
   // 「錠」の読み違い（数字の直前だけ直す）
   t = t.replace(/[鐘鍵角印鉛錦鋼銃細](?=\d)/g, m => (m === '細' && /細粒/.test(t)) ? m : '錠');
+  // 「100mgド」のように、規格のあとに1〜2文字のゴミが付いたら外す
+  t = t.replace(/(\d(?:mg|μg|g|mL|ml|%))[^「」\d]{1,2}$/, '$1');
   return t;
 }
 function matchName(raw, idx, learned) {
@@ -645,7 +647,7 @@ function parseReceipt(text) {
       // 前の品名にまだ数量が無いとき＝品名が先にまとめて並んでいる
       const stacked = out.items.some(x => x.qty == null && !x.unsure);
       // 文字を数字に直した行は自信がないので、数量は空けて手で入れてもらう
-      if (cur && cur.qty == null && !stacked) { const sure = qflat === flat || qflat.length <= 3; cur.qty = sure ? Number(q[1]) : null; cur.unsure = !sure; cur.ho = !!q[2]; push(); }
+      if (cur && cur.qty == null && !stacked) { const sure = qflat === flat; cur.qty = sure ? Number(q[1]) : null; cur.unsure = !sure; cur.ho = !!q[2]; push(); }
       else { push(); orphans.push({ qty: Number(q[1]), ho: !!q[2] }); }
       continue;
     }
@@ -1716,26 +1718,36 @@ $('#fileReceipt').onchange = async e => {
     if (S.api && S.api !== 'try') {
       busy(true, 'レシートを読み取っています…（10秒ほど）');
       try { text = (await api('ocr', { image: c.toDataURL('image/jpeg', 0.88).split(',')[1] })).text || ''; }
-      catch (err) { driveErr = err.message || String(err); }
+      catch (err) { driveErr = 'Googleドライブで読めませんでした：' + (err.message || String(err)); }
     }
-    if (!parseReceipt(text).items.length) {
-      if (!driveErr && S.api && S.api !== 'try') driveErr = 'Googleドライブで読んだ文字から品目が見つかりませんでした';
+    // ドライブの結果で数量の合計がレシートの合計と合わないときは、スマホでも読んで良い方を使う
+    if (!rcGood(text)) {
+      if (!driveErr && S.api && S.api !== 'try') driveErr = parseReceipt(text).items.length ? 'Googleドライブで読んだ数量がレシートの合計と合わなかったので、スマホでも読みました' : 'Googleドライブで読んだ文字から品目が見つからなかったので、スマホで読みました';
       how = 'phone';
       busy(true, 'スマホの中で文字を読み取っています…');
-      const w = await getOcr();
-      // スマホで読むときは大きめに拡大してから読む（小さい数字の読み違いが減る）
-      const big = await fileToCanvas(f, 3200, true);
       const driveText = text;
-      text = (await w.recognize(toGray(big))).data.text;
+      try {
+        const w = await getOcr();
+        // スマホで読むときは大きめに拡大してから読む（小さい数字の読み違いが減る）
+        const big = await fileToCanvas(f, 3200, true);
+        text = (await w.recognize(toGray(big))).data.text;
+      } catch (err) { if (!parseReceipt(driveText).items.length) throw err; text = ''; }
       // ドライブで文字は取れていたのに品目が見つからなかったときは、スマホの結果と比べて多く見つかった方を使う
-      if (driveText && parseReceipt(driveText).items.length >= parseReceipt(text).items.length) { text = driveText; how = 'drive'; }
+      if (driveText && rcScore(driveText) >= rcScore(text)) { text = driveText; how = 'drive'; }
     }
     busy(false);
     const n = receiptFromText(text, barNo, how, driveErr);
-    if (driveErr) toast('ドライブで読めませんでした：' + driveErr + (n ? '' : '。「テキストをスキャン」をお使いください'), 6000);
+    if (driveErr) toast(driveErr + (n ? '' : '。「テキストをスキャン」をお使いください'), 6000);
     else if (!n) toast('品目が見つかりませんでした。「テキストをスキャン」をお使いください', 4000);
   } catch (err) { busy(false); alert(err.message); }
 };
+// 読み取りの良さ：数量の合計がレシートの合計（錠＋カプセル）と合うか、数量の付いた品目の数
+function rcScore(text) {
+  const p = parseReceipt(text), withQ = p.items.filter(x => x.qty != null);
+  const tot = (p.totals.tab || 0) + (p.totals.cap || 0), sum = withQ.reduce((a, x) => a + x.qty, 0);
+  return (tot && withQ.length === p.items.length && Math.abs(sum - tot) < 0.01 ? 1000 : 0) + withQ.length * 10 + p.items.length;
+}
+function rcGood(text) { return rcScore(text) >= 1000; }
 function renderReceipt() {
   const box = $('#rcptResult');
   if (!R) { box.innerHTML = ''; return; }
@@ -1752,7 +1764,7 @@ function renderReceipt() {
     '<div class="card"><h2>読み取り結果（' + R.lines.length + '品目）</h2>' +
     '<label class="f" style="margin-top:0">履歴番号（二重取り込み防止）</label><input class="t" id="rcNo" value="' + esc(R.no) + '" placeholder="R026006479">' +
     '<div class="sub" style="margin-top:6px">' + esc(R.date) + '　読み取り：' + (R.how === 'phone' ? '写真（スマホで読み取り）' : R.how === 'drive' ? '写真（Googleドライブで読み取り）' : 'テキストをスキャン') + '</div>' +
-    (R.driveErr ? '<div class="sub" style="color:#c0392b;margin-top:4px">Googleドライブで読めなかった理由：' + esc(R.driveErr) + '</div>' : '') +
+    (R.driveErr ? '<div class="sub" style="color:#c0392b;margin-top:4px">' + esc(R.driveErr) + '</div>' : '') +
     '<label class="f">登録する棚番</label><select class="t" id="rcShelf">' + shelves.map(s => '<option' + (s === R.shelf ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select>' +
     '<div style="margin-top:10px">' + (chk.length ? '<span class="tag ' + (allOk ? 'ok' : 'ng') + '">合計チェック</span> <span class="sub">' + esc(chk.join('　')) + '</span>' : '<span class="tag warn">合計欄を読めませんでした</span>') + '</div>' +
     '</div>' +
