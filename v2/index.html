@@ -691,8 +691,13 @@ function parseReceipt(text) {
         const lq = ln.replace(/^合\s*計\s*[\[［(（【][^\]］)）】]*[\]］)）】]?/, '').replace(/\s/g, '').match(/^(\d{1,4})(補)?$/);
         if (lq) late.push({ qty: Number(lq[1]), ho: !!lq[2] });
       }
-      let t = ln.match(/(?:^|\s)(\d+(?:\.\d+)?)\s*錠/); if (t && out.totals.tab == null) out.totals.tab = Number(t[1]);
-      t = ln.match(/(?:^|\s)(\d+(?:\.\d+)?)\s*カ/); if (t && out.totals.cap == null) out.totals.cap = Number(t[1]);
+      let t = ln.match(/(?:^|\s|[\]］)）】])(\d+(?:\.\d+)?)\s*錠/); if (t && out.totals.tab == null) out.totals.tab = Number(t[1]);
+      t = ln.match(/(?:^|\s|[\]］)）】])(\d+(?:\.\d+)?)\s*カ/); if (t && out.totals.cap == null) out.totals.cap = Number(t[1]);
+      // 「錠」が別の字に読み違えられたとき（120締 など）：数字のすぐ後ろが漢字1字なら錠の合計とみる
+      if (!t && out.totals.tab == null && !/[\/:]/.test(ln)) {
+        t = ln.match(/(?:^|\s|[\]］)）】])(\d{1,5})\s*([\u4e00-\u9fff])\s*$/);
+        if (t && t[2] !== '補') out.totals.tab = Number(t[1]);
+      }
       continue;
     }
     if (/^ID[:：]?/i.test(flat) || /薬品名/.test(flat) || /秤量値/.test(flat)) { inBody = true; continue; }
@@ -728,10 +733,27 @@ function parseReceipt(text) {
   push();
   // 品名だけが先に並び、数量が後でまとめて出た場合は、上から順に組み合わせる
   const noQty = out.items.filter(x => x.qty == null && !x.unsure);
-  const pool = orphans.concat(late);
+  let pool = orphans.concat(late);
+  // 合計の「錠」が読めず数字だけ残ったとき：最後の数字が品目の数量の合計と同じなら、それを合計とみる
+  if (out.totals.tab == null && out.totals.cap == null && late.length) {
+    const last = late[late.length - 1].qty, rest = pool.slice(0, -1);
+    const tail = noQty.length ? rest.slice(-noQty.length) : [];
+    if (tail.length === noQty.length) {
+      let k = 0; const sum = out.items.reduce((a, x) => a + (x.qty != null ? x.qty : (x.unsure ? NaN : tail[k++].qty)), 0);
+      if (sum === last && out.items.length) { out.totals.tab = last; pool = rest; }
+    }
+  }
   if (noQty.length && pool.length) {
     const tail = pool.slice(-noQty.length);
     if (tail.length === noQty.length) noQty.forEach((x, i) => { x.qty = tail[i].qty; x.ho = tail[i].ho; });
+  }
+  // 数量のおかしい品目が1つだけなら、レシートの合計から逆算する（例：30 が 2288 と読まれた）
+  const tot = out.totals.tab != null || out.totals.cap != null ? (out.totals.tab || 0) + (out.totals.cap || 0) : null;
+  if (out.items.length) {
+    const bad = out.items.filter(x => x.qty == null || (tot != null ? x.qty > tot : x.qty >= 1000));
+    const sumOk = out.items.filter(x => !bad.includes(x)).reduce((a, x) => a + x.qty, 0);
+    if (tot != null && bad.length === 1 && tot - sumOk > 0) { bad[0].qty = Math.round((tot - sumOk) * 1000) / 1000; bad[0].fix = true; bad[0].unsure = false; }
+    else bad.forEach(x => { if (x.qty != null) { x.qty = null; x.unsure = true; } });
   }
   return out;
 }
@@ -1747,7 +1769,7 @@ let R = null;
 function receiptFromText(text, barNo, how, driveErr) {
   const pr = parseReceipt(text);
   R = { no: barNo || pr.receiptNo, date: pr.date, totals: pr.totals, raw: text, how: how || 'text', driveErr: driveErr || '', shelf: S.shelf || '予製',
-    lines: pr.items.map(x => { const m = matchName(x.name, S.idx, S.names); return { raw: x.name, n: m.n, yj: m.yj, how: m.how, cands: m.cands, qty: x.qty, ho: x.ho, off: false, changed: false }; }) };
+    lines: pr.items.map(x => { const m = matchName(x.name, S.idx, S.names); return { raw: x.name, n: m.n, yj: m.yj, how: m.how, cands: m.cands, qty: x.qty, ho: x.ho, fix: !!x.fix, off: false, changed: false }; }) };
   renderReceipt();
   return pr.items.length;
 }
@@ -1801,7 +1823,12 @@ $('#fileReceipt').onchange = async e => {
         text = (await w.recognize(toGray(big))).data.text;
       } catch (err) { if (!parseReceipt(driveText).items.length) throw err; text = ''; }
       // ドライブで文字は取れていたのに品目が見つからなかったときは、スマホの結果と比べて多く見つかった方を使う
-      if (driveText && rcScore(driveText) >= rcScore(text)) { text = driveText; how = 'drive'; }
+      // スマホの結果は合計とぴったり合ったときだけ使う。崩れた読み取りが品目の数で勝たないようにする
+      const dItems = driveText ? parseReceipt(driveText).items.length : 0;
+      if (dItems && !(rcGood(text) && !rcGood(driveText))) {
+        text = driveText; how = 'drive';
+        if (driveErr.indexOf('合わなかった') >= 0) driveErr = 'Googleドライブで読んだ数量がレシートの合計と合いません。数量を確認してください';
+      }
     }
     busy(false);
     const n = receiptFromText(text, barNo, how, driveErr);
@@ -1842,7 +1869,7 @@ function renderReceipt() {
       const cls = l.off ? 'off' : (!l.yj ? 'ng' : (l.how === 'fuzzy' ? 'warn' : ''));
       const tag = l.off ? '<span class="tag">除外</span>' : !l.yj ? '<span class="tag ng">要選択</span>' :
         l.how === 'fuzzy' ? '<span class="tag warn">似ている品目・確認</span>' : l.how === 'manual' ? '<span class="tag ok">選択済み</span>' : '<span class="tag ok">一致</span>';
-      return '<div class="rline ' + cls + '"><div class="top"><div>' + tag + (l.ho ? '<span class="tag">補</span>' : '') +
+      return '<div class="rline ' + cls + '"><div class="top"><div>' + tag + (l.ho ? '<span class="tag">補</span>' : '') + (l.fix && !l.off ? '<span class="tag warn">数量は合計から計算・確認</span>' : '') +
         '<div style="font-weight:700;margin-top:4px">' + esc(it ? it.name : '（未選択）') + '</div>' +
         '<div class="sub">読取：' + esc(l.raw) + (it ? '<br>YJ：' + esc(it.yj) : '') + '</div></div>' +
         '<div style="text-align:right"><input class="t q" data-q="' + i + '" inputmode="decimal" value="' + esc(l.qty == null ? '' : l.qty) + '"><div class="sub">' + esc(it ? it.unit : '') + '</div></div></div>' +
@@ -1856,7 +1883,7 @@ function renderReceipt() {
     (R.driveErr ? '<div class="sub" style="color:#c0392b">' + esc(R.driveErr) + '</div>' : '') +
     '<details style="margin-top:8px"><summary class="sub">読み取った文字を見る</summary><pre class="raw">' + esc(R.raw) + '</pre></details>' +
     (R.driveRaw ? '<details style="margin-top:8px"><summary class="sub">Googleドライブで読んだ文字を見る</summary><pre class="raw">' + esc(R.driveRaw) + '</pre></details>' : '') + '</div>';
-  $$('#rcptResult [data-q]').forEach(inp => inp.onchange = () => { const l = R.lines[inp.dataset.q]; l.qty = inp.value === '' ? null : Number(inp.value); renderReceipt(); });
+  $$('#rcptResult [data-q]').forEach(inp => inp.onchange = () => { const l = R.lines[inp.dataset.q]; l.qty = inp.value === '' ? null : Number(inp.value); l.fix = false; renderReceipt(); });
   $$('#rcptResult [data-pick]').forEach(b => b.onclick = () => { const l = R.lines[b.dataset.pick]; l.yj = b.dataset.yj; l.how = 'manual'; l.changed = true; renderReceipt(); });
   $$('#rcptResult [data-off]').forEach(b => b.onclick = () => { const l = R.lines[b.dataset.off]; l.off = !l.off; renderReceipt(); });
   $$('#rcptResult [data-ch]').forEach(b => b.onclick = () => {
