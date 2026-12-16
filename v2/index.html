@@ -2411,7 +2411,223 @@ $('#btnLogout').onclick = () => {
 
 /* ---------- バラ錠を写真で数える（端末の中だけで処理、写真はどこにも送らない） ---------- */
 // img: {data (RGBA), width, height}。opt.sens: 0.6〜1.6（大きいほど薄い錠も拾う）
+// 錠剤を数える入り口：まず中心の山で数え（ぎっしり・袋入りの円い錠に強い）、
+// 細長い錠（楕円・カプセル）と分かったときは面積で数える方に切り替える
 function pillCount(img, opt) {
+  const p = pillCountPeak(img, opt);
+  if (!p.longish && p.pts.length) return p;
+  const a = pillCountArea(img, opt);
+  return a.pts.length || !p.pts.length ? a : p;
+}
+function pillCountPeak(img, opt) {
+  opt = opt || {};
+  const sens = opt.sens || 1;
+  // 1) 長い辺を最大 MAX px に縮める（面積平均）
+  const MAX = opt.max || 800;
+  const sc = Math.min(1, MAX / Math.max(img.width, img.height));
+  const W = Math.max(1, Math.round(img.width * sc)), H = Math.max(1, Math.round(img.height * sc)), N = W * H;
+  const R = new Float32Array(N), G = new Float32Array(N), B = new Float32Array(N);
+  {
+    const cnt = new Float32Array(N), sw = img.width, d = img.data;
+    for (let y = 0; y < img.height; y++) {
+      const ty = Math.min(H - 1, Math.floor(y * sc));
+      for (let x = 0; x < sw; x++) {
+        const tx = Math.min(W - 1, Math.floor(x * sc)), i = (y * sw + x) * 4, j = ty * W + tx;
+        R[j] += d[i]; G[j] += d[i + 1]; B[j] += d[i + 2]; cnt[j]++;
+      }
+    }
+    for (let j = 0; j < N; j++) { const c = cnt[j] || 1; R[j] /= c; G[j] /= c; B[j] /= c; }
+  }
+  // 2) 背景（台・トレー）の色。最初は写真のふち（外側4%）の色を背景とみなす。
+  //    錠剤がぎっしり並ぶと、真ん中のマス目では錠剤の色が多数派になるため、ふちから始める。
+  const med = a => { const s = Array.from(a).sort((p, q) => p - q); return s.length ? s[s.length >> 1] : 0; };
+  const bw = Math.max(2, Math.round(Math.min(W, H) * 0.04)), br = [], bg_ = [], bb = [];
+  for (let y = 0; y < H; y += 2) for (let x = 0; x < W; x += 2) {
+    if (x < bw || y < bw || x >= W - bw || y >= H - bw) { const j = y * W + x; br.push(R[j]); bg_.push(G[j]); bb.push(B[j]); }
+  }
+  const bg0 = [med(br), med(bg_), med(bb)];
+  const GX = 10, GY = Math.max(4, Math.round(10 * H / W));
+  function bgGrid(mask) {
+    const sr = new Float64Array(GX * GY), sg = new Float64Array(GX * GY), sb = new Float64Array(GX * GY), sn = new Float64Array(GX * GY), tot = new Float64Array(GX * GY);
+    for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+      const j = y * W + x, g = Math.min(GY - 1, Math.floor(y * GY / H)) * GX + Math.min(GX - 1, Math.floor(x * GX / W));
+      tot[g]++; if (mask[j]) continue;
+      sr[g] += R[j]; sg[g] += G[j]; sb[g] += B[j]; sn[g]++;
+    }
+    const out = [];
+    // 背景が少ししか見えないマスは使わず、周りの背景から埋める
+    for (let g = 0; g < GX * GY; g++) out.push(sn[g] > Math.max(20, tot[g] * 0.25) ? [sr[g] / sn[g], sg[g] / sn[g], sb[g] / sn[g]] : null);
+    const known = out.map(q => !!q);
+    for (let g = 0; g < GX * GY; g++) if (!known[g]) {
+      const gx = g % GX, gy = (g / GX) | 0; let r = 0, gg = 0, b = 0, n = 0;
+      for (let k = 0; k < GX * GY; k++) if (known[k]) { const w = 1 / (1 + Math.hypot(k % GX - gx, ((k / GX) | 0) - gy) ** 2); r += out[k][0] * w; gg += out[k][1] * w; b += out[k][2] * w; n += w; }
+      out[g] = n ? [r / n, gg / n, b / n] : bg0.slice();
+    }
+    return out;
+  }
+  function dist(grid) {
+    const D = new Float32Array(N);
+    for (let y = 0; y < H; y++) {
+      const fy = Math.max(0, Math.min(GY - 1, (y + 0.5) * GY / H - 0.5)), y0 = Math.floor(fy), y1 = Math.min(GY - 1, y0 + 1), wy = fy - y0;
+      for (let x = 0; x < W; x++) {
+        let br, bg, bb;
+        if (!grid) { br = bg0[0]; bg = bg0[1]; bb = bg0[2]; }
+        else {
+          const fx = Math.max(0, Math.min(GX - 1, (x + 0.5) * GX / W - 0.5)), x0 = Math.floor(fx), x1 = Math.min(GX - 1, x0 + 1), wx = fx - x0;
+          const a = grid[y0 * GX + x0], b = grid[y0 * GX + x1], c = grid[y1 * GX + x0], e = grid[y1 * GX + x1];
+          br = (a[0] * (1 - wx) + b[0] * wx) * (1 - wy) + (c[0] * (1 - wx) + e[0] * wx) * wy;
+          bg = (a[1] * (1 - wx) + b[1] * wx) * (1 - wy) + (c[1] * (1 - wx) + e[1] * wx) * wy;
+          bb = (a[2] * (1 - wx) + b[2] * wx) * (1 - wy) + (c[2] * (1 - wx) + e[2] * wx) * wy;
+        }
+        const j = y * W + x, dr = R[j] - br, dg = G[j] - bg, db = B[j] - bb;
+        // 影（背景より暗く同じ色み）は弱めに数える
+        const lum = (dr + dg + db) / 3, chroma = Math.hypot(dr - lum, dg - lum, db - lum);
+        D[j] = lum < 0 ? Math.hypot(chroma, lum * 0.45) : Math.hypot(chroma, lum);
+      }
+    }
+    return D;
+  }
+  function otsu(D) {
+    const hist = new Float64Array(256);
+    for (let j = 0; j < N; j++) hist[Math.min(255, D[j] | 0)]++;
+    let sum = 0; for (let i = 0; i < 256; i++) sum += i * hist[i];
+    let sb = 0, wb = 0, best = 0, th = 30;
+    for (let t = 0; t < 256; t++) {
+      wb += hist[t]; if (!wb) continue; const wf = N - wb; if (!wf) break;
+      sb += t * hist[t]; const mb = sb / wb, mf = (sum - sb) / wf, v = wb * wf * (mb - mf) ** 2;
+      if (v > best) { best = v; th = t; }
+    }
+    return Math.max(22, th);
+  }
+  let D = dist(null), th = otsu(D), M = new Uint8Array(N);
+  for (let j = 0; j < N; j++) M[j] = D[j] > th ? 1 : 0;
+  // 錠剤を少し広めに除いて、マス目ごとに背景を求め直す（明るさのむら対策）
+  const grid = bgGrid(morph(morph(M, W, H, 1), W, H, 1));
+  D = dist(grid); th = otsu(D) / sens;
+  for (let j = 0; j < N; j++) M[j] = D[j] > th ? 1 : 0;
+  // 3) 錠剤の色を決める（写真のふちに触れていないかたまりの芯の色の中央値）
+  const core = morph(morph(M, W, H, 0), W, H, 0);
+  {
+    const seen = new Uint8Array(N), st = [];
+    for (let x = 0; x < W; x++) { st.push(x, (H - 1) * W + x); } for (let y = 0; y < H; y++) { st.push(y * W, y * W + W - 1); }
+    while (st.length) { const j = st.pop(); if (seen[j] || !M[j]) continue; seen[j] = 1; core[j] = 0; const x = j % W, y = (j / W) | 0; if (x > 0) st.push(j - 1); if (x < W - 1) st.push(j + 1); if (y > 0) st.push(j - W); if (y < H - 1) st.push(j + W); }
+  }
+  const cr = [], cg = [], cb = [];
+  for (let j = 0; j < N; j += 2) if (core[j]) { cr.push(R[j]); cg.push(G[j]); cb.push(B[j]); }
+  if (cr.length < 30) return { pts: [], unit: 0, r: 0, W, H, scale: sc, notes: ['錠剤が見つかりませんでした。台やトレーの色と錠剤の色が違うか、明るさを確かめてください（錠剤は写真のふちから離してください）'] };
+  const ref = [med(cr), med(cg), med(cb)];
+  // C：錠剤の色に近い所（＋錠剤より明るいてかり）。くっついた錠を、すき間（袋ごしの台）で分けるのに使う
+  const C = new Uint8Array(N);
+  {
+    const vx = ref[0] - bg0[0], vy = ref[1] - bg0[1], vz = ref[2] - bg0[2], vv = vx * vx + vy * vy + vz * vz || 1;
+    const P = new Float32Array(N), cd = (j) => { const dr = R[j] - ref[0], dg = G[j] - ref[1], db = B[j] - ref[2], l = (dr + dg + db) / 3; return Math.hypot(dr - l, dg - l, db - l, l * 0.5); };
+    for (let j = 0; j < N; j++) P[j] = cd(j);
+    let sumB = 0; { const dr = bg0[0] - ref[0], dg = bg0[1] - ref[1], db = bg0[2] - ref[2], l = (dr + dg + db) / 3; sumB = Math.hypot(dr - l, dg - l, db - l, l * 0.5); }
+    const t2 = Math.max(18, Math.min(otsu(P), sumB * 0.6)) * sens;
+    for (let j = 0; j < N; j++) {
+      if (!M[j]) continue;
+      const t = ((R[j] - bg0[0]) * vx + (G[j] - bg0[1]) * vy + (B[j] - bg0[2]) * vz) / vv;
+      C[j] = P[j] < t2 || t > 0.85 ? 1 : 0;
+    }
+  }
+  const Cf = morph(morph(C, W, H, 0), W, H, 1);
+  // A：台と色が違う所（面積を見るのに使う。2色のカプセルや刻印も含む）。小さな穴は埋める
+  M = fillSmall(M, W, H, Math.max(30, N * 0.0004));
+  // 細かなゴミと細いつながりを除く（オープン）
+  let F = morph(morph(M, W, H, 0), W, H, 1);
+  // 4) 中心からの距離（錠剤の中心ほど大きい）
+  const T = distT(Cf, W, H);
+  // 極大点を集め、1錠の半径を見積もる
+  const cand = [];
+  for (let y = 1; y < H - 1; y++) for (let x = 1; x < W - 1; x++) {
+    const j = y * W + x, v = T[j]; if (v < 2.5) continue;
+    if (v >= T[j - 1] && v >= T[j + 1] && v >= T[j - W] && v >= T[j + W] && v >= T[j - W - 1] && v >= T[j - W + 1] && v >= T[j + W - 1] && v >= T[j + W + 1]) cand.push(j);
+  }
+  if (!cand.length) return { pts: [], unit: 0, r: 0, W, H, scale: sc, notes: ['錠剤が見つかりませんでした。台やトレーの色と錠剤の色が違うか、明るさを確かめてください'] };
+  // 5) 小さな穴（刻印・割線）を埋めたかたまり
+  const lab = new Int32Array(N).fill(-1), comps = [], stack = new Int32Array(N);
+  for (let s = 0; s < N; s++) {
+    if (!F[s] || lab[s] >= 0) continue;
+    const id = comps.length, px = []; let sp = 0, edge = false, x0 = W, x1 = 0, y0 = H, y1 = 0, tmax = 0;
+    stack[sp++] = s; lab[s] = id;
+    while (sp) {
+      const j = stack[--sp], x = j % W, y = (j / W) | 0; px.push(j); if (T[j] > tmax) tmax = T[j];
+      if (x === 0 || y === 0 || x === W - 1 || y === H - 1) edge = true;
+      if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y;
+      if (x > 0 && F[j - 1] && lab[j - 1] < 0) { lab[j - 1] = id; stack[sp++] = j - 1; }
+      if (x < W - 1 && F[j + 1] && lab[j + 1] < 0) { lab[j + 1] = id; stack[sp++] = j + 1; }
+      if (y > 0 && F[j - W] && lab[j - W] < 0) { lab[j - W] = id; stack[sp++] = j - W; }
+      if (y < H - 1 && F[j + W] && lab[j + W] < 0) { lab[j + W] = id; stack[sp++] = j + W; }
+    }
+    comps.push({ px, area: px.length, edge, w: x1 - x0 + 1, h: y1 - y0 + 1, tmax, peaks: [] });
+  }
+  // 1錠の半径：かたまりごとの芯の太さの中央値（細かなゴミは除く）
+  let rr;
+  {
+    const tms = comps.map(c => c.tmax).filter(v => v >= 2.5).sort((p, q) => q - p);
+    if (!tms.length) return { pts: [], unit: 0, r: 0, W, H, scale: sc, notes: ['錠剤が見つかりませんでした。台やトレーの色と錠剤の色が違うか、明るさを確かめてください'] };
+    const big = tms.filter(v => v >= tms[Math.min(tms.length - 1, 2)] * 0.5);
+    rr = big[big.length >> 1];
+  }
+  // 6) 錠剤の中心（距離の山）を、互いに 1.25×半径 以上離して選ぶ
+  const sorted = cand.filter(j => T[j] >= rr * 0.55).sort((a, b) => T[b] - T[a]);
+  const keep = [], minD = rr * 1.25, cell = Math.max(4, Math.ceil(minD)), gw = Math.ceil(W / cell), bucket = new Map();
+  for (const j of sorted) {
+    const x = j % W, y = (j / W) | 0, cx = Math.floor(x / cell), cy = Math.floor(y / cell);
+    let ok = true;
+    for (let dy = -1; dy <= 1 && ok; dy++) for (let dx = -1; dx <= 1 && ok; dx++) {
+      const b = bucket.get((cy + dy) * gw + cx + dx); if (!b) continue;
+      for (const q of b) if (Math.hypot(q[0] - x, q[1] - y) < minD) { ok = false; break; }
+    }
+    if (!ok) continue;
+    const key = cy * gw + cx; if (!bucket.has(key)) bucket.set(key, []); bucket.get(key).push([x, y]);
+    keep.push(j); if (lab[j] >= 0) comps[lab[j]].peaks.push([x, y, T[j]]);
+  }
+  // 7) 色：錠剤らしいかたまり（太さが半径の半分以上）の画素の色の中央値を基準にする
+  const tol = Math.max(40, 0.35 * Math.hypot(ref[0] - bg0[0], ref[1] - bg0[1], ref[2] - bg0[2]));
+  // 1錠の面積：かたまりの面積の中央値まわり（ふちに触れたもの・細いものは除く）
+  const real = comps.filter(c => c.tmax >= rr * 0.5 && c.area >= N * 0.00004);
+  const inner = real.filter(c => !c.edge);
+  const areas = (inner.length ? inner : real).map(c => c.area).sort((p, q) => p - q);
+  let unit = Math.PI * rr * rr * 1.15;
+  if (areas.length) {
+    const m0 = areas[areas.length >> 1];
+    const near = areas.filter(v => v > m0 * 0.45 && v < m0 * 1.45);
+    let u = near.length ? near[near.length >> 1] : m0;
+    const big = areas.filter(v => v >= u * 0.8 && v <= u * 1.25);
+    if (big.length) u = big.reduce((p, q) => p + q, 0) / big.length;
+    // 1つずつ離れた錠が少ない（ぎっしり並んだ）ときは、中心の山の太さから出す
+    if (big.length >= 2 && u < unit * 3) unit = u;
+  }
+  // 細長い錠（楕円・カプセル）か：1錠らしいかたまりの面積と、芯の太さから出す円の面積の比
+  const singles = inner.filter(c => c.area > unit * 0.7 && c.area < unit * 1.3).map(c => c.area / (Math.PI * c.tmax * c.tmax)).sort((p, q) => p - q);
+  const longish = singles.length >= 2 && singles[Math.floor(singles.length * 0.75)] > 1.55;
+  const pts = [], notes = [];
+  let offCol = 0, skipped = 0;
+  for (const c of comps) {
+    if (c.tmax < rr * 0.5) continue;   // 袋のふち・線・ゴミ（太さが錠剤の半分もないもの）
+    let r0 = 0, g0 = 0, b0 = 0; for (const j of c.px) { r0 += R[j]; g0 += G[j]; b0 += B[j]; }
+    const col = [r0 / c.area, g0 / c.area, b0 / c.area];
+    if (Math.hypot(col[0] - ref[0], col[1] - ref[1], col[2] - ref[2]) > tol && c.peaks.length < 2) { offCol++; continue; }
+    const ratio = c.area / unit;
+    if (c.edge && ratio > 3 && Math.max(c.w, c.h) > 5 * Math.min(c.w, c.h)) { skipped++; continue; }
+    if (ratio < 0.35 && !c.peaks.length) continue;
+    const kA = Math.max(1, Math.round(ratio)), kP = c.peaks.length;
+    let k, cs;
+    if (longish) { k = kA; cs = kP === kA ? c.peaks : kcenters(c.px, k, W); }   // 細長い錠：面積で数える
+    else if (kP >= 1) { k = kP; cs = c.peaks; }                                  // 円い錠：中心の山の数で数える
+    else { k = kA; cs = kcenters(c.px, k, W); }
+    // 山の数と面積が大きく食い違うかたまり・薄い山・ふちは、確かめてもらう
+    const odd = Math.abs(kP - kA) > Math.max(1, kA * 0.25) || (k === 1 && (ratio > 1.5 || ratio < 0.55)) || c.edge;
+    cs.forEach(p => pts.push({ x: (p[0] + 0.5) / sc, y: (p[1] + 0.5) / sc, sure: !odd && (p[2] == null || p[2] >= rr * 0.7), group: k }));
+  }
+  if (offCol) notes.push('錠剤と色が違うものが' + offCol + 'か所あり、数えていません');
+  if (skipped) notes.push('写真のふちに大きなかたまりがあり、数えていません（トレーのふち・指など）');
+  if (pts.some(p => !p.sure)) notes.push('オレンジの丸は、重なりやすき間が見分けにくい所です。丸が1錠に1つずつ付いているか見てください');
+  return { pts, unit, r: rr / sc, W, H, scale: sc, th, notes, longish };
+}
+// ---- 面積で数える方（台が見えている写真・細長い錠向け）----
+function pillCountArea(img, opt) {
   opt = opt || {};
   const sens = opt.sens || 1;
   // 1) 長い辺を最大 MAX px に縮める（面積平均）
@@ -2563,6 +2779,45 @@ function morph(M, W, H, dil) {
   }
   return O;
 }
+// limit 画素より小さい穴を埋める
+function fillSmall(M, W, H, limit) {
+  const out = M.slice(), seen = new Uint8Array(W * H), st = [];
+  for (let s = 0; s < W * H; s++) {
+    if (M[s] || seen[s]) continue;
+    const px = []; let edge = false; st.push(s); seen[s] = 1;
+    while (st.length) {
+      const j = st.pop(), x = j % W, y = (j / W) | 0; px.push(j);
+      if (x === 0 || y === 0 || x === W - 1 || y === H - 1) edge = true;
+      const nb = [x > 0 ? j - 1 : -1, x < W - 1 ? j + 1 : -1, y > 0 ? j - W : -1, y < H - 1 ? j + W : -1];
+      for (const k of nb) if (k >= 0 && !M[k] && !seen[k]) { seen[k] = 1; st.push(k); }
+    }
+    if (!edge && px.length < limit) for (const j of px) out[j] = 1;
+  }
+  return out;
+}
+// 背景までの距離（3-4 チャンファー、単位は画素）
+function distT(M, W, H) {
+  const BIG = 1e9, T = new Float32Array(W * H);
+  for (let j = 0; j < W * H; j++) T[j] = M[j] ? BIG : 0;
+  for (let y = 0; y < H; y++) for (let x = 0; x < W; x++) {
+    const j = y * W + x; if (!T[j]) continue;
+    let v = T[j];
+    if (x === 0 || y === 0) v = Math.min(v, 3);
+    if (x > 0) v = Math.min(v, T[j - 1] + 3);
+    if (y > 0) { v = Math.min(v, T[j - W] + 3); if (x > 0) v = Math.min(v, T[j - W - 1] + 4); if (x < W - 1) v = Math.min(v, T[j - W + 1] + 4); }
+    T[j] = v;
+  }
+  for (let y = H - 1; y >= 0; y--) for (let x = W - 1; x >= 0; x--) {
+    const j = y * W + x; if (!T[j]) continue;
+    let v = T[j];
+    if (x === W - 1 || y === H - 1) v = Math.min(v, 3);
+    if (x < W - 1) v = Math.min(v, T[j + 1] + 3);
+    if (y < H - 1) { v = Math.min(v, T[j + W] + 3); if (x < W - 1) v = Math.min(v, T[j + W + 1] + 4); if (x > 0) v = Math.min(v, T[j + W - 1] + 4); }
+    T[j] = v;
+  }
+  for (let j = 0; j < W * H; j++) T[j] /= 3;
+  return T;
+}
 function fillHoles(M, W, H) {
   const out = new Uint8Array(W * H).fill(1), st = [];
   for (let x = 0; x < W; x++) { st.push(x, (H - 1) * W + x); }
@@ -2574,6 +2829,7 @@ function fillHoles(M, W, H) {
   }
   return out;
 }
+// かたまりの中を k 個に分けた中心（k-means、遠い点から初期化）
 // かたまりの中を k 個に分けた中心（k-means、遠い点から初期化）
 function kcenters(px, k, W) {
   const n = px.length, X = new Float32Array(n), Y = new Float32Array(n);
