@@ -662,6 +662,39 @@ function matchName(raw, idx, learned) {
   return { n, yj: '', how: 'none', cands: sc };
 }
 // Cコレクト2のレシートの文字 → 品目と数量
+// 秤の調剤記録：調剤者の名前は読まない。全量（g）を在庫量として入れる
+function parseScale(lines, out) {
+  out.kind = 'scale'; out.receiptNo = '';
+  const gv = [], items = [];
+  let cur = null, skipNext = false, wantTotal = false;
+  const gRe = /(\d+(?:\.\d+)?)\s*(g|9|ｇ|mL|ml)\b/i;
+  for (const ln of lines) {
+    const flat = ln.replace(/\s/g, '');
+    if (/調剤者/.test(flat)) { skipNext = !/調剤者[:：].+/.test(flat); continue; }
+    if (skipNext) { skipNext = false; if (!gRe.test(ln) && !/LOT|有効期限|実測値|全量/i.test(flat)) continue; }
+    if (/調剤(記録|開始|終了)/.test(flat) || /^[-ー_=－]+$/.test(flat) || /^20\d{2}[\/.-]\d{1,2}[\/.-]\d{1,2}$/.test(flat)) continue;
+    let m = flat.match(/LOT[^:：]*[:：]?([A-Za-z0-9\-]{2,})/i);
+    if (m && !/^番号$/.test(m[1])) { (cur || {}).lot = m[1].toUpperCase(); continue; }
+    m = flat.match(/有効期限[:：]?(20\d{2})[\/.\-年](\d{1,2})(?:[\/.\-月](\d{1,2}))?/);
+    if (m) { if (cur) { const y = Number(m[1]), mo = Number(m[2]); const d = m[3] ? Number(m[3]) : new Date(y, mo, 0).getDate(); cur.exp = y + '-' + String(mo).padStart(2, '0') + '-' + String(d).padStart(2, '0'); } continue; }
+    if (/^全量/.test(flat)) { wantTotal = true; m = ln.match(gRe); if (m) { out.totals.g = Number(m[1]); wantTotal = false; } continue; }
+    m = ln.match(gRe);
+    if (m && /^[\d.\s]+(g|9|ｇ|mL|ml)$/i.test(flat)) { if (wantTotal) { out.totals.g = Number(m[1]); wantTotal = false; } else gv.push(Number(m[1])); continue; }
+    const name = ln.replace(/[【\[(（]?\s*実\s*測\s*値\s*[】\])）]?/g, '').trim();
+    if (/実測値/.test(flat) && !name) continue;
+    // 品名らしい行：カタカナか英字を含む、または散・顆粒・細粒など
+    if (name && /[ァ-ヶA-Za-z]{2,}|散|顆粒|細粒|末|シロップ|ドライシロップ/.test(name) && !/[:：]/.test(name)) {
+      cur = { raw: name, name: stripToken(name).replace(/\s+/g, ''), qty: null, ho: false, lot: '', exp: '' };
+      items.push(cur);
+      if (m) gv.push(Number(m[1]));
+    }
+  }
+  // 1品目なら全量（なければ最後の実測値）、複数なら上から順に実測値
+  if (items.length === 1) items[0].qty = out.totals.g != null ? out.totals.g : (gv.length ? gv[gv.length - 1] : null);
+  else items.forEach((x, i) => { x.qty = gv[i] != null ? gv[i] : null; });
+  out.items = items;
+  return out;
+}
 function parseReceipt(text) {
   // 1行に2品目がつながって読まれたとき（…「トーワ」 [錠]バイアスピリン…）は、途中の[錠]などで行を分ける
   const lines = String(text || '').normalize('NFKC').split(/\r?\n/)
@@ -673,6 +706,8 @@ function parseReceipt(text) {
   if (m) out.receiptNo = m[0].toUpperCase();
   m = all.match(/(20\d{2}\/\d{1,2}\/\d{1,2})\s*(\d{1,2}:\d{2})?/);
   if (m) out.date = m[1] + (m[2] ? ' ' + m[2] : '');
+  // 散剤の秤の「調剤記録」（品名・実測値・全量・LOT・有効期限）は別の読み方
+  if (/実測値|調剤記録|全\s*量/.test(all) && !/[\[［【〔][^\]］】〕]{0,2}(錠|カ)/.test(all)) return parseScale(lines, out);
   const qtyRe = /^(\d+(?:\.\d+)?)\s*(\S)?$/;
   const tokenRe = /^[\[［(（【〔{][^\]］)）】〕}]{1,3}[\]］)）】〕}]/;
   const drugLike = /(錠|カプセル|カフ.?セル|散|顆粒|細粒|シロップ|液|軟膏|クリーム|ゲル|テープ|パップ|mg|μg|g|ml|mL|%)/;
@@ -1768,8 +1803,8 @@ $('#fileMedis').onchange = async e => {
 let R = null;
 function receiptFromText(text, barNo, how, driveErr) {
   const pr = parseReceipt(text);
-  R = { no: barNo || pr.receiptNo, date: pr.date, totals: pr.totals, raw: text, how: how || 'text', driveErr: driveErr || '', shelf: S.shelf || '予製',
-    lines: pr.items.map(x => { const m = matchName(x.name, S.idx, S.names); return { raw: x.name, n: m.n, yj: m.yj, how: m.how, cands: m.cands, qty: x.qty, ho: x.ho, fix: !!x.fix, off: false, changed: false }; }) };
+  R = { kind: pr.kind || 'receipt', no: pr.kind === 'scale' ? '' : (barNo || pr.receiptNo), date: pr.date, totals: pr.totals, raw: text, how: how || 'text', driveErr: driveErr || '', shelf: S.shelf || '予製',
+    lines: pr.items.map(x => { const m = matchName(x.name, S.idx, S.names); return { raw: x.name, n: m.n, yj: m.yj, how: m.how, cands: m.cands, qty: x.qty, ho: x.ho, fix: !!x.fix, lot: x.lot || '', exp: x.exp || '', off: false, changed: false }; }) };
   renderReceipt();
   return pr.items.length;
 }
@@ -1840,6 +1875,7 @@ $('#fileReceipt').onchange = async e => {
 // 読み取りの良さ：数量の合計がレシートの合計（錠＋カプセル）と合うか、数量の付いた品目の数
 function rcScore(text) {
   const p = parseReceipt(text), withQ = p.items.filter(x => x.qty != null);
+  if (p.kind === 'scale') return (p.items.length && withQ.length === p.items.length ? 1000 : 0) + withQ.length * 10 + p.items.length;
   const tot = (p.totals.tab || 0) + (p.totals.cap || 0), sum = withQ.reduce((a, x) => a + x.qty, 0);
   return (tot && withQ.length === p.items.length && Math.abs(sum - tot) < 0.01 ? 1000 : 0) + withQ.length * 10 + p.items.length;
 }
@@ -1862,7 +1898,7 @@ function renderReceipt() {
     '<div class="sub" style="margin-top:6px">' + esc(R.date) + '　読み取り：' + (R.how === 'phone' ? '写真（スマホで読み取り）' : R.how === 'drive' ? '写真（Googleドライブで読み取り）' : 'テキストをスキャン') + '</div>' +
     (R.driveErr ? '<div class="sub" style="color:#c0392b;margin-top:4px">' + esc(R.driveErr) + '</div>' : '') +
     '<label class="f">登録する棚番</label><select class="t" id="rcShelf">' + shelves.map(s => '<option' + (s === R.shelf ? ' selected' : '') + '>' + esc(s) + '</option>').join('') + '</select>' +
-    '<div style="margin-top:10px">' + (chk.length ? '<span class="tag ' + (allOk ? 'ok' : 'ng') + '">合計チェック</span> <span class="sub">' + esc(chk.join('　')) + '</span>' : '<span class="tag warn">合計欄を読めませんでした</span>') + '</div>' +
+    '<div style="margin-top:10px">' + (R.kind === 'scale' ? '<span class="tag ok">秤の調剤記録</span> <span class="sub">' + (R.totals.g != null ? '全量 ' + esc(fmt(R.totals.g)) + 'g を在庫量として入れます' : '全量は読めませんでした。数量を確認してください') + '</span>' : chk.length ? '<span class="tag ' + (allOk ? 'ok' : 'ng') + '">合計チェック</span> <span class="sub">' + esc(chk.join('　')) + '</span>' : '<span class="tag warn">合計欄を読めませんでした</span>') + '</div>' +
     '</div>' +
     R.lines.map((l, i) => {
       const it = S.idx.byYJ[l.yj];
@@ -1871,7 +1907,7 @@ function renderReceipt() {
         l.how === 'fuzzy' ? '<span class="tag warn">似ている品目・確認</span>' : l.how === 'manual' ? '<span class="tag ok">選択済み</span>' : '<span class="tag ok">一致</span>';
       return '<div class="rline ' + cls + '"><div class="top"><div>' + tag + (l.ho ? '<span class="tag">補</span>' : '') + (l.fix && !l.off ? '<span class="tag warn">数量は合計から計算・確認</span>' : '') +
         '<div style="font-weight:700;margin-top:4px">' + esc(it ? it.name : '（未選択）') + '</div>' +
-        '<div class="sub">読取：' + esc(l.raw) + (it ? '<br>YJ：' + esc(it.yj) : '') + '</div></div>' +
+        '<div class="sub">読取：' + esc(l.raw) + (it ? '<br>YJ：' + esc(it.yj) : '') + (l.lot || l.exp ? '<br>' + (l.lot ? 'LOT ' + esc(l.lot) + '　' : '') + (l.exp ? '有効期限 ' + esc(l.exp.slice(0, 7)) : '') : '') + '</div></div>' +
         '<div style="text-align:right"><input class="t q" data-q="' + i + '" inputmode="decimal" value="' + esc(l.qty == null ? '' : l.qty) + '"><div class="sub">' + esc(it ? it.unit : '') + '</div></div></div>' +
         ((!l.off && (l.how === 'none' || l.how === 'fuzzy') && l.cands && l.cands.length) ? '<div class="sub" style="margin-top:8px">候補をタップ：</div><div class="btns" style="margin-top:4px">' +
           l.cands.filter(c => c.yj !== l.yj && S.idx.byYJ[c.yj]).slice(0, 3).map(c => '<button class="btn sm gray" style="flex:1 1 100%;justify-content:flex-start;text-align:left" data-pick="' + i + '" data-yj="' + esc(c.yj) + '">' + esc(S.idx.byYJ[c.yj].name) + '</button>').join('') + '</div>' : '') +
@@ -1900,8 +1936,8 @@ async function submitReceipt() {
   const act = R.lines.filter(l => !l.off);
   if (!act.length) return toast('登録する品目がありません');
   if (act.some(l => !(Number(l.qty) >= 0))) return toast('数量は0以上の数で入れてください');
-  if (!R.no && !confirm('履歴番号が空です。二重取り込みのチェックができませんが、登録しますか？')) return;
-  const entries = act.map(l => { const it = S.idx.byYJ[l.yj]; return { id: uid(), yj: it.yj, name: it.name, qty: Number(l.qty), loose: Number(l.qty), shelf: R.shelf, method: 'レシート', staff: S.staff, code: '' }; });
+  if (!R.no && R.kind !== 'scale' && !confirm('履歴番号が空です。二重取り込みのチェックができませんが、登録しますか？')) return;
+  const entries = act.map(l => { const it = S.idx.byYJ[l.yj]; return { id: uid(), yj: it.yj, name: it.name, qty: Number(l.qty), loose: Number(l.qty), shelf: R.shelf, method: R.kind === 'scale' ? '秤の記録' : 'レシート', staff: S.staff, code: '', exp: l.exp || '', lot: l.lot || '' }; });
   busy(true, '登録しています…');
   try {
     const r = await api('addCounts', { entries, receiptNo: R.no });
